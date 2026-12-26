@@ -147,6 +147,8 @@ defaults write "$domain" installWatchSeconds -float "$looks"
 step "opened from the disk image: it runs, and registers nothing"
 mkdir "$work/mount"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/mount" "$(image "$version")"
+# verify-app.sh asked the same at another path.
+swift scripts/image-window.swift check "$work/mount" || fail "the window's layout doesn't find its picture"
 open "$work/mount/AgentUsage.app"
 wait_for 30 "the app runs" running
 sleep 15 # an installed copy has registered its engine well before this

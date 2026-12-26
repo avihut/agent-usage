@@ -383,6 +383,26 @@ published ([Releasing the app](#releasing-the-app) has what is).
   uninstall, the update button, a move, the Trash — all with a certificate the job
   makes for itself. Apple's own word is asked once, by release.yml, of the
   image a release really carries.
+- THE IMAGE'S WINDOW (2026-12-26, maintainer's choice of design): app left,
+  Applications right, an arrow, one line of text. `scripts/image-window.swift`
+  draws the picture (`.background.tiff`, both screen sizes in one file) and
+  writes Finder's layout (`.DS_Store`). Finder itself is never asked: scripting
+  it takes a permission, and CI has nobody to give it. `package-app.sh` writes
+  both before signing and stops if either fails; `verify-app.sh` reads them
+  back, so release.yml does too, on the released image. Learned on the way:
+  - The layout refers to the picture by ALIAS only. With the newer bookmark
+    (`pBBk`) beside it, Finder is reported to show no picture from macOS 26.2.
+  - The alias is WRITTEN BY HAND, in UTC. One made by macOS also holds the
+    path of the image on the Mac that built it, and its local time, and this is
+    a public download. `check` refuses a layout that names a home folder or the
+    user, without saying what it found. `TZ=UTC` in front of `hdiutil create`
+    is there for the same reason: the image records its own creation time.
+  - The alias names the volume's creation date and the picture's file number,
+    so the layout is written into the mounted image, not into the folder it is
+    made from.
+  - The background is a grey on which black and white can both be read, because
+    Finder picks the colour of the two names. It is one constant, `background`;
+    arrow and text follow from it.
 - RELEASES CARRIED NO APP from 2026-09-20 to the first disk image
   (maintainer's decision: without a paid Developer ID and notarization,
   "download it, compile it with your own ID, and run it"). An Apple

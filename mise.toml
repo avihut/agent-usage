@@ -59,6 +59,10 @@ run = "scripts/test-package.sh"
 description = "Build the app's disk image + Homebrew cask into dist/: signed with a Developer ID, notarized by Apple (--unnotarized: ad-hoc, nothing leaves the machine) — publishes nothing"
 run = "scripts/package-app.sh"
 
+[tasks.image-window]
+description = "The disk image's window: draw its picture, write its layout, or read both back (args: picture <file.tiff> | layout <folder> | check <folder>)"
+run = "swift scripts/image-window.swift"
+
 [tasks.verify-app]
 description = "Check that a built disk image is fit to publish (args: dmg [--notarized])"
 run = "scripts/verify-app.sh"
