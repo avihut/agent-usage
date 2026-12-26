@@ -376,9 +376,10 @@ func check(_ folder: URL) throws {
     guard view["backgroundType"] as? Int == 2, let reference = view["backgroundImageAlias"] as? Data else {
         throw Failure("the layout names no picture: the window would be bare")
     }
-    // Byte for byte what this image's own picture gives, and macOS finds it.
+    // Byte for byte what this image's own picture gives, and macOS finds it:
+    // here, or in a second copy of this image that is open as well.
     guard reference == (try alias(to: picture)), let found = resolve(reference),
-          real(found) == real(picture)
+          (try? alias(to: found)) == reference
     else { throw Failure("the layout points to a picture that is not the one beside it") }
     print("picture: \(pictureName), found")
 }

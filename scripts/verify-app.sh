@@ -41,7 +41,7 @@ fi
 work=$(mktemp -d)
 mount=$work/mount
 cleanup() {
-    hdiutil detach -quiet "$mount" 2>/dev/null || true
+    hdiutil detach -quiet -force "$mount" 2>/dev/null || true
     rm -rf "$work"
 }
 trap cleanup EXIT

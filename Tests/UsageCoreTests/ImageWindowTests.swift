@@ -58,8 +58,8 @@ import Testing
     }
 }
 
-/// The script, compiled once into a folder of its own: interpreting it anew
-/// for every question would take most of the test.
+/// The script, compiled once per test into a folder of its own: interpreting it
+/// anew for every question would take most of the time.
 private struct Window {
     let work: URL
 

@@ -82,12 +82,12 @@ image=dist/AgentUsage-$version.dmg
 # app's identifier, and LaunchServices would offer it to the launch agent.
 stage=.build/package-app
 # Ejected first: `rm` would go through a mounted image. The traps are for a
-# Ctrl-C, which then ends here too.
+# Ctrl-C, which then ends here too; a second one can't interrupt the cleanup.
 cleanup() {
     hdiutil detach -quiet -force "$stage/mount" 2>/dev/null || true
     rm -rf "$stage"
 }
-trap cleanup EXIT
+trap 'trap "" INT TERM HUP; cleanup' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 cleanup
