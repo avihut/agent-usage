@@ -67,10 +67,11 @@ seam.
   another cache version, a digest without `activityStatus` for the account
   (no engine runs for it, or an old one), and a scan that was reported but
   never saved (disk full, transcript folder away).
-- A FAILED SAVE IS TOLD BY THE SCAN BEFORE IT, never by how long the report
+- A FAILED SAVE IS TOLD BY THE SCAN BEFORE IT, not by how long the report
   took: scans of one engine don't overlap, so scan N is always saved after
   scan N-1 was reported, while a starved engine can report a scan minutes
-  after saving it.
+  after saving it. Only at the first digest a face sees, with no scan before
+  it known, does the delay decide: over ten minutes counts as a failed save.
 - COLOUR AND RISK MATH IS CORE, not app-side: `RiskRamp`
   (Formatting/RiskRamp.swift — a pinned dark-appearance yellow→red ramp;
   panel `riskColor`, the menu bar and the digest all blend through it) and `ModelColorMath` (pure OKLCH, slot 0 =

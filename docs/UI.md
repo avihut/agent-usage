@@ -710,9 +710,9 @@ and its bars keep the stale grey — the agent refreshes it on its next run.
   repoint the real launch agent, the hatch-launch lesson), and an
   unreadable file exits 2 rather than falling through to real data under a
   flag that promised none. Four leaks have been closed, and any new
-  client-side read is a fifth: (1) a client face SCANS TRANSCRIPTS itself
-  for the heatmap, the model table and the shortlist — the digest carries
-  rollups, not those — so a demo `DigestClient` makes no local activity
+  client-side read is a fifth: (1) a client face reads the engine's
+  saved scan, or scans the transcripts itself, for the heatmap, the model
+  table and the shortlist — the digest carries rollups, not those — so a demo `DigestClient` makes no local activity
   source (`scansLocally: false`) and takes `DigestActivity.daily/sessions`
   (core, tested) from the digest instead; (2) a client reads per-account
   HISTORY beside the digest, so the demo registry is handed

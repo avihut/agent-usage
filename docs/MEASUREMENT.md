@@ -90,10 +90,10 @@ a face is in [ARCHITECTURE.md](ARCHITECTURE.md).
   while a bump re-parses the whole corpus (the cold-cache stampede above).
   An older build reading the new cache ignores the key and drops `.zst`
   paths. The one-time cost is parsing the compressed backlog on the first
-  scan. KNOWN, AND OLDER THAN THIS: a client-mode app scans read-only over
-  the daemon's cache, so while the app and the daemon are different builds
-  whose caches disagree, the app re-parses what the daemon's cache lacks on
-  every 60 s scan — with an older daemon, now the compressed backlog too.
+  scan. While the app and the daemon are different builds, a client-mode app
+  shows what the daemon's saved scan holds (since 2026-12-27), so an older
+  daemon's gaps are its gaps too, the compressed backlog included. Only when
+  the cache VERSION differs does it scan for itself, at most once a minute.
   VERIFIED (2026-11-21, reporting Mac): all 801 real `.jsonl.zst`
   (348 MB → 1,631 MB) decode SHA-256-identical to `zstd -dc`, at
   ~200–240 MB/s in a release build; 207 differential inputs (text, binary,
