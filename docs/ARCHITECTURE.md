@@ -51,8 +51,26 @@ seam.
 - `UsageStore` runs one of two modes, `hosting(UsageEngine)` or
   `client(DigestClient)`. `DigestClient` rebuilds digest → core types
   (meters, predictions, plan, spend, typed errors) and reads history,
-  ledger, pricing and transcripts READ-ONLY (`scanTranscriptsReadOnly`):
-  the lease holder is the sole cache writer, spec §10.
+  ledger, pricing and the engine's saved scan READ-ONLY: the lease holder is
+  the sole cache writer, spec §10.
+- A CLIENT DOES NOT SCAN WHAT THE ENGINE JUST SCANNED (2026-12-27). It used
+  to follow every digest with a whole scan of its own, so every live
+  transcript was read twice. Now `SavedScanFollower` (the rule) and
+  `ActivityFollower` (its runner), both core, read the saved scan
+  (`LocalActivitySource.cachedScan`), and only when its time is new
+  (`savedScanAt`): a digest also changes for a poll. The engine saves before
+  it publishes, so the scan a digest reports is always there to read; a
+  digest that lands during a read is caught up when the read ends, so the
+  numbers never stay a pass behind. The face's own scan
+  (`scanTranscriptsReadOnly`, a minute apart) is left for four cases, each
+  named in `SavedScanFollower.Reason`: nothing saved, saved by a build of
+  another cache version, a digest without `activityStatus` for the account
+  (no engine runs for it, or an old one), and a scan that was reported but
+  never saved (disk full, transcript folder away).
+- A FAILED SAVE IS TOLD BY THE SCAN BEFORE IT, never by how long the report
+  took: scans of one engine don't overlap, so scan N is always saved after
+  scan N-1 was reported, while a starved engine can report a scan minutes
+  after saving it.
 - COLOUR AND RISK MATH IS CORE, not app-side: `RiskRamp`
   (Formatting/RiskRamp.swift — a pinned dark-appearance yellow→red ramp;
   panel `riskColor`, the menu bar and the digest all blend through it) and `ModelColorMath` (pure OKLCH, slot 0 =
