@@ -681,11 +681,15 @@ newer version is tagged, and the way to get it is another `mise run dist`.
   push, publish. release.sh wants a CLEAN worktree: a title for the
   release is a commit of `.release-notes/next.md` on main first (the
   release ritual above), never a dirty file.
-- The app icon (the "cursor fuel" mark — mint prompt chevron, block cursor
-  charged yellow→orange to the budget left) has NO checked-in asset:
-  `scripts/icon.swift` draws it in CoreGraphics (512-pt design space mapped
-  onto Apple's 824-pt grid; ≤32 px renders simplify — heavier chevron, no
-  baseline). `scripts/icon.sh` (`mise run icon`) caches the `.icns` at
+- The app icon (the "layers" mark, 2026-12-27, user-directed: it must
+  resemble something the app really shows, usage goes up, few shapes) is the
+  activity chart's column, split by model, as the whole tile: it fills from
+  the bottom, and the empty ground above is what's left. It replaced the
+  "cursor fuel" mark, which read as one more terminal. It has NO checked-in
+  asset: `scripts/icon.swift` draws it in CoreGraphics (512-pt design space
+  mapped onto Apple's 824-pt grid), the same drawing at every size. Keep it
+  free of any vendor's mark, and of rays or clay on cream, which are
+  Anthropic's. `scripts/icon.sh` (`mise run icon`) caches the `.icns` at
   `.build/icon/AppIcon.icns`, regenerating only when the renderer changes;
   `bundle.sh`/`dist.sh` copy it into `Contents/Resources` and
   `CFBundleIconFile` points at it. Changing the mark = editing the renderer.

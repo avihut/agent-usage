@@ -1,8 +1,9 @@
 #!/usr/bin/env swift
-// Renders the app icon — the "cursor fuel" mark: a phosphor-mint prompt
-// chevron beside a block cursor whose charge is the window budget left — into
-// an .iconset directory of PNGs. The mark lives in code so the repo stays
-// asset-free and the icon diffs like everything else.
+// Renders the app icon — the "layers" mark: the activity chart's column, split
+// by model, as the whole tile. It fills from the bottom, one layer per model,
+// and the empty ground above is what's left of the limit — into an .iconset
+// directory of PNGs. The mark lives in code so the repo stays asset-free and
+// the icon diffs like everything else.
 //
 // Usage: swift scripts/icon.swift [output.iconset]
 
@@ -23,15 +24,26 @@ func rgba(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
         ])!
 }
 
-let tileTop = rgba(0x27262C)
-let tileBottom = rgba(0x141318)
-let tileEdge = rgba(0xFFFFFF, 0.07)
-let mint = rgba(0x45D48A)
-let cursorTrack = rgba(0x3A3A44)
-let fuelBottom = rgba(0xFFD60A)
-let fuelTop = rgba(0xFF9F0A)
-let baselineInk = rgba(0x33333C)
+/// The part of the limit that's left.
+let ground = rgba(0x1E3A34)
+let tileEdge = rgba(0xFFFFFF, 0.09)
 let shadowInk = rgba(0x000000, 0.30)
+
+/// A layer's upper edge, left to right: cut by hand, never quite level, and
+/// each one ends higher than it starts, because usage only goes up. A layer
+/// reaches down to the tile's bottom; the next one covers its lower part.
+struct Layer {
+    let left: CGFloat
+    let middle: CGFloat
+    let right: CGFloat
+    let ink: CGColor
+}
+
+let layers = [
+    Layer(left: 190, middle: 178, right: 158, ink: rgba(0x93B7A0)),
+    Layer(left: 262, middle: 268, right: 250, ink: rgba(0xE9A93A)),
+    Layer(left: 384, middle: 368, right: 362, ink: rgba(0xF0EADC)),
+]
 
 // Geometry lives in the concept's 512-pt design space; the 440-pt tile maps
 // onto Apple's 824-pt icon grid of a 1024 canvas, which lands the tile's
@@ -40,10 +52,8 @@ let canvas: CGFloat = 1024
 let gridScale: CGFloat = 824.0 / 440.0
 let gridOffset: CGFloat = 100 - 36 * gridScale
 
+/// The same drawing at every size: three wide layers survive 16 px as they are.
 struct Mark {
-    /// ≤32 px: heavier chevron, no baseline — detail that small is just blur.
-    let simplified: Bool
-
     func draw(in ctx: CGContext, pixels: Int) {
         let px = CGFloat(pixels)
         // Flip to y-down so coordinates match the design space verbatim.
@@ -53,81 +63,52 @@ struct Mark {
         ctx.translateBy(x: gridOffset, y: gridOffset)
         ctx.scaleBy(x: gridScale, y: gridScale)
 
-        tile(ctx, deviceScale: px / canvas)
-        chevron(ctx)
-        cursor(ctx)
-        if !simplified { baseline(ctx) }
-    }
-
-    private func tile(_ ctx: CGContext, deviceScale: CGFloat) {
-        let path = CGPath(
+        let tile = CGPath(
             roundedRect: CGRect(x: 36, y: 36, width: 440, height: 440),
             cornerWidth: 99, cornerHeight: 99, transform: nil)
 
-        // Shadow needs an opaque fill to cast from; the gradient paints over
-        // it. Its offset/blur live in base (device) space, hence deviceScale.
+        // The shadow's offset/blur live in base (device) space, hence px/canvas.
         ctx.saveGState()
         ctx.setShadow(
-            offset: CGSize(width: 0, height: -12 * deviceScale),
-            blur: 24 * deviceScale, color: shadowInk)
-        ctx.addPath(path)
-        ctx.setFillColor(tileBottom)
+            offset: CGSize(width: 0, height: -12 * px / canvas),
+            blur: 24 * px / canvas, color: shadowInk)
+        ctx.addPath(tile)
+        ctx.setFillColor(ground)
         ctx.fillPath()
         ctx.restoreGState()
 
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.clip()
-        let grad = CGGradient(
-            colorsSpace: srgb, colors: [tileTop, tileBottom] as CFArray, locations: [0, 1])!
-        ctx.drawLinearGradient(
-            grad, start: CGPoint(x: 256, y: 36), end: CGPoint(x: 256, y: 476), options: [])
-        ctx.restoreGState()
-
-        ctx.addPath(path)
+        ctx.addPath(tile)
         ctx.setStrokeColor(tileEdge)
         ctx.setLineWidth(2)
         ctx.strokePath()
-    }
 
-    private func chevron(_ ctx: CGContext) {
-        ctx.setStrokeColor(mint)
-        ctx.setLineWidth(simplified ? 44 : 30)
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.move(to: CGPoint(x: 150, y: 180))
-        ctx.addLine(to: CGPoint(x: 218, y: 256))
-        ctx.addLine(to: CGPoint(x: 150, y: 332))
-        ctx.strokePath()
-    }
-
-    private func cursor(_ ctx: CGContext) {
-        let body = CGPath(
-            roundedRect: CGRect(x: 258, y: 150, width: 112, height: 212),
-            cornerWidth: 24, cornerHeight: 24, transform: nil)
-        ctx.addPath(body)
-        ctx.setFillColor(cursorTrack)
-        ctx.fillPath()
-
-        // Charge level, filled from the bottom: yellow warming into orange.
         ctx.saveGState()
-        ctx.addPath(body)
+        ctx.addPath(tile)
         ctx.clip()
-        ctx.clip(to: CGRect(x: 258, y: 254, width: 112, height: 108))
-        let grad = CGGradient(
-            colorsSpace: srgb, colors: [fuelTop, fuelBottom] as CFArray, locations: [0, 1])!
-        ctx.drawLinearGradient(
-            grad, start: CGPoint(x: 314, y: 254), end: CGPoint(x: 314, y: 362), options: [])
+        for layer in layers { fill(layer, in: ctx) }
         ctx.restoreGState()
     }
 
-    private func baseline(_ ctx: CGContext) {
-        ctx.setStrokeColor(baselineInk)
-        ctx.setLineWidth(12)
-        ctx.setLineCap(.round)
-        ctx.move(to: CGPoint(x: 150, y: 398))
-        ctx.addLine(to: CGPoint(x: 370, y: 398))
-        ctx.strokePath()
+    private func fill(_ layer: Layer, in ctx: CGContext) {
+        // Both ends lie outside the tile, so the clip cuts them clean.
+        let (left, middle, right) = (layer.left, layer.middle, layer.right)
+        let rise = right - left
+        let edge = CGMutablePath()
+        edge.move(to: CGPoint(x: 20, y: left))
+        edge.addCurve(
+            to: CGPoint(x: 262, y: middle),
+            control1: CGPoint(x: 96, y: left + (middle - left) * 0.1),
+            control2: CGPoint(x: 186, y: middle - rise * 0.18))
+        edge.addCurve(
+            to: CGPoint(x: 500, y: right),
+            control1: CGPoint(x: 344, y: middle + rise * 0.2),
+            control2: CGPoint(x: 420, y: right - (right - middle) * 0.1))
+        edge.addLine(to: CGPoint(x: 500, y: 500))
+        edge.addLine(to: CGPoint(x: 20, y: 500))
+        edge.closeSubpath()
+        ctx.addPath(edge)
+        ctx.setFillColor(layer.ink)
+        ctx.fillPath()
     }
 }
 
@@ -135,7 +116,7 @@ func render(pixels: Int) -> CGImage {
     let ctx = CGContext(
         data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
         space: srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    Mark(simplified: pixels <= 32).draw(in: ctx, pixels: pixels)
+    Mark().draw(in: ctx, pixels: pixels)
     return ctx.makeImage()!
 }
 
