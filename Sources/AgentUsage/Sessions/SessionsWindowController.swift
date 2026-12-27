@@ -50,7 +50,8 @@ final class SessionsWindowController {
             self.window = window
         }
         if let sessionID { navigator.requested = sessionID }
-        // The sidebar should be at most seconds stale when the user looks.
+        // Shows what is there at once. If that is over a minute old, the
+        // engine is asked to scan now; younger, its own next scan is near.
         store.scanActivity(force: true)
         // Dock tile + Cmd+Tab entry ride window visibility; the policy must
         // flip before activation so the menu bar comes along.

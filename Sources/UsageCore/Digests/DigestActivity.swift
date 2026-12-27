@@ -3,8 +3,8 @@ import Foundation
 /// A face's activity — heatmap days and the session shortlist — rebuilt from
 /// a digest's own rollups instead of a transcript scan.
 ///
-/// A client face normally scans the agent's transcripts itself (read-only):
-/// the digest carries rollups, not the per-day model tallies and session
+/// A client face normally reads the scan the engine saved, or scans the
+/// agent's transcripts itself (`SavedScanFollower`): the digest carries rollups, not the per-day model tallies and session
 /// records the panel draws from. The `--demo-digest` hatch has no transcripts
 /// it is allowed to read — the point of it is that nothing on this Mac shows
 /// up in the picture — so its faces take what the digest does say. That is

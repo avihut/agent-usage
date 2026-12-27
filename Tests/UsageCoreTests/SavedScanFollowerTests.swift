@@ -109,6 +109,16 @@ struct SavedScanFollowerTests {
         #expect(rule.step(savedAt: at(399), now: at(401)) == .read)
     }
 
+    @Test("a failed save is noticed though the digest's whole seconds round the last report down")
+    func failedSaveAfterRounding() {
+        var rule = SavedScanFollower()
+        rule.note(scanned(1.3))
+        #expect(rule.step(savedAt: at(1.2), now: at(2)) == .read)
+        rule.finishRead(at(1.2), savedAt: at(1.2))
+        rule.note(scanned(120))
+        #expect(rule.step(savedAt: at(1.2), now: at(121)) == .scan(.notSaved))
+    }
+
     @Test("saves that failed before the face started are noticed at the first look")
     func failedSaveBeforeLaunch() {
         var rule = SavedScanFollower()
@@ -210,6 +220,8 @@ struct ActivityFollowerTests {
         private var savedReadable = true
         private var readCount = 0
         private var scanCount = 0
+        /// While set, a read has taken its scan and waits before returning it.
+        private var gate: DispatchSemaphore?
 
         var watchDirectories: [URL] { [] }
         var displayPath: String { "" }
@@ -219,9 +231,18 @@ struct ActivityFollowerTests {
 
         var savedScanAt: Date? { lock.withLock { saved?.asOf } }
         func cachedScan(now: Date) -> CachedScan? {
-            lock.withLock {
+            let (found, gate) = lock.withLock {
                 readCount += 1
-                return savedReadable ? saved : nil
+                return (savedReadable ? saved : nil, self.gate)
+            }
+            gate?.wait()
+            return found
+        }
+        func holdReads() { lock.withLock { gate = DispatchSemaphore(value: 0) } }
+        func releaseReads() {
+            lock.withLock {
+                gate?.signal()
+                gate = nil
             }
         }
         func scanTranscriptsReadOnly(now: Date) -> TranscriptScan {
@@ -294,11 +315,15 @@ struct ActivityFollowerTests {
         let face = Face(source)
         let saved = Date().addingTimeInterval(-10)
         source.save(tokens: 1, at: saved)
-        // Both digests land in this turn; the read is still under way.
+        source.holdReads()
         face.follower.follow(.scanned(at: saved))
+        #expect(await eventually { source.reads == 1 })
+        // The read holds the first scan; the next one and its digest arrive.
         source.save(tokens: 2, at: saved.addingTimeInterval(5))
         face.follower.follow(.scanned(at: saved.addingTimeInterval(5)))
-        #expect(await eventually { face.tokens.last == 2 })
+        source.releaseReads()
+        #expect(await eventually { face.tokens == [1, 2] })
+        #expect(source.reads == 2)
         #expect(source.ownScans == 0)
     }
 
@@ -334,12 +359,16 @@ struct ActivityFollowerTests {
     }
 }
 
-/// The saved scan holds what the face's own scan would find.
+/// The saved scan holds what the face's own scan would find: one over the
+/// engine's cache, and one that has to parse every transcript itself.
 @Suite("The saved scan equals the face's own")
 struct SavedScanEqualityTests {
     private func check(
-        _ source: some LocalActivitySource, now: Date, delete: () throws -> Void
+        storage: URL, now: Date, source make: (URL) -> some LocalActivitySource,
+        delete: () throws -> Void
     ) throws {
+        let source = make(storage)
+        let fresh = make(storage.appending(path: "empty"))
         #expect(source.savedScanAt == nil)
         for step in ["whole", "deleted"] {
             if step == "deleted" { try delete() }
@@ -349,6 +378,7 @@ struct SavedScanEqualityTests {
             #expect(!own.daily.isEmpty && !own.timeline.isEmpty, "\(step)")
             #expect(own.sessions.isEmpty != source.providesSessions, "\(step)")
             #expect(saved.scan == own, "\(step)")
+            if step == "whole" { #expect(saved.scan == fresh.scanTranscriptsReadOnly(now: now)) }
             #expect(saved.asOf == source.savedScanAt, "\(step)")
         }
     }
@@ -360,10 +390,11 @@ struct SavedScanEqualityTests {
         try fixture.write("projects/p/a.jsonl", KeptTranscriptTests.calls(1...12))
         try fixture.write("projects/p/a/subagents/agent-1.jsonl", KeptTranscriptTests.calls(10...15))
         try fixture.write("projects/p/b.jsonl", KeptTranscriptTests.calls(20...22))
-        let source = ClaudeActivitySource(
-            home: ClaudeHome(directory: fixture.root, userHome: fixture.base),
-            cacheDirectory: fixture.storage)
-        try check(source, now: KeptTranscriptTests.now) { try fixture.delete("projects/p/b.jsonl") }
+        let home = ClaudeHome(directory: fixture.root, userHome: fixture.base)
+        try check(
+            storage: fixture.storage, now: KeptTranscriptTests.now,
+            source: { ClaudeActivitySource(home: home, cacheDirectory: $0) },
+            delete: { try fixture.delete("projects/p/b.jsonl") })
     }
 
     @Test("Codex")
@@ -372,11 +403,12 @@ struct SavedScanEqualityTests {
         defer { fixture.tearDown() }
         try fixture.write("2026/10/14/rollout-a.jsonl", KeptRolloutTests.lines(7))
         try fixture.write("2026/10/14/rollout-b.jsonl", KeptRolloutTests.lines(2))
-        let source = CodexActivitySource(
-            root: fixture.root, cacheDirectory: fixture.storage, calendar: KeptFixture.utc)
-        try check(source, now: Date(timeIntervalSince1970: 1_792_500_000)) {
-            try fixture.delete("2026/10/14/rollout-a.jsonl")
-        }
+        try check(
+            storage: fixture.storage, now: Date(timeIntervalSince1970: 1_792_500_000),
+            source: {
+                CodexActivitySource(root: fixture.root, cacheDirectory: $0, calendar: KeptFixture.utc)
+            },
+            delete: { try fixture.delete("2026/10/14/rollout-a.jsonl") })
     }
 
     @Test("Antigravity")
@@ -392,9 +424,12 @@ struct SavedScanEqualityTests {
         }
         try fixture.conversation(rows: rows(1...9))
         let gone = try fixture.conversation(rows: rows(20...24))
-        try check(fixture.source(), now: now) {
-            try FileManager.default.removeItem(
-                at: fixture.home.appending(path: "conversations/\(gone).db"))
-        }
+        try check(
+            storage: fixture.cache, now: now,
+            source: { AntigravityActivitySource(home: fixture.home, cacheDirectory: $0) },
+            delete: {
+                try FileManager.default.removeItem(
+                    at: fixture.home.appending(path: "conversations/\(gone).db"))
+            })
     }
 }
