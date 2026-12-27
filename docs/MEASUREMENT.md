@@ -110,6 +110,49 @@ a face is in [ARCHITECTURE.md](ARCHITECTURE.md).
   decoding path goes unexercised — an unhit path wants a fixture, never a
   dropped assertion.
 
+## Reading only what was appended (2026-12-27)
+
+- WHY. A transcript that grew used to be read and decoded from its first byte
+  at every scan, up to once a minute. For long live sessions that was nearly
+  all of the engine's processor time. What was read before can't have changed
+  as long as the file only grew.
+- ONE PARSER. `TranscriptFold` (Claude) and `RolloutFold` (Codex) take one line
+  at a time; `finish` turns the state into the file's numbers and changes
+  nothing in it. A whole read is a fold that starts with nothing and is fed
+  everything, so the two can't drift apart. In `feed` settle only what no later
+  line can change. Which record of a call wins, which prompt is a dead sibling
+  and every total wait for `finish`.
+- WHERE THE STATE LIVES: in the engine's memory (`LiveFiles`, owned by the
+  activity source), never on disk, so the cache format didn't change. Only
+  `scanTranscripts` has it. usage-cli, a face's own scan and the session detail
+  read whole.
+- WHERE IT STANDS: at the last newline. What comes after it, half a line or one
+  whose newline is still to come, is counted on a copy, as it always was, and
+  read again next time.
+- WHEN A FILE IS READ WHOLE AGAIN (`LiveFile.update`, all of it asked of the
+  open file): another inode; shorter than what was read; the same size with
+  another time; or other bytes in the 4 KB before the old end. The last one
+  finds a file rewritten in place, and a line taken out further up, because
+  everything after it has moved: an agent may take a line out of its own file.
+  NOT NOTICED: an edit further back than those 4 KB that keeps the length to
+  the byte. A change that keeps both size and time never was.
+- A READ THAT GIVES LESS THAN THE FILE SAID IT HOLDS counts for nothing: what
+  was known stands, and the next scan reads the file whole.
+- WHO OWNS A CALL is settled as before (below). A live file that gains or loses
+  one is finished again from its state, without being read.
+- THE BOUND. A state is let go an hour after the file's last write, when the
+  file is gone, and past 64 MB for all of an account together, most recently
+  written first. That costs one whole read when the file grows after all, as
+  does an engine's start. A made-up session of 10,000 calls holds about 3.5 MB.
+  Letting go happens during a scan, so with nothing written it can wait for the
+  daily one. A state holds no text the parser didn't already keep during a
+  scan: request ids and shortened prompts.
+- A compressed rollout never grows and never has a state. While both names
+  exist, the plain one keeps its own.
+- TESTS: `GrowingTranscriptTests` and `GrowingRolloutTests` run every step twice,
+  with the memory and without, and compare the whole scan and what was saved.
+  A new rule in a parser belongs in `MadeUp.session` too.
+
 ## How a call is counted
 
 - HOW A CALL IS COUNTED (2026-08-17, v0.85.0): measured against ccusage

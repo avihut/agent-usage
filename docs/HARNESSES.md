@@ -443,7 +443,9 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   the day Codex compressed it: history shrank daily, and on the reporting
   Mac 801 of 1,569 rollouts were already gone. Every reader now goes
   through `CodexRollouts.lines(of:)` — the activity scan, session detail,
-  the meter walk — and a `.jsonl.zst` reads exactly as its plain form
+  the meter walk (the scan and the detail read a plain one through `LiveFile`
+  since 2026-12-27: [MEASUREMENT.md](MEASUREMENT.md) → Reading only what was
+  appended) — and a `.jsonl.zst` reads exactly as its plain form
   through the app's own decoder ([MEASUREMENT.md](MEASUREMENT.md) →
   Compressed transcripts). IDENTITY, NOT PATH: a rollout is its name minus
   `.jsonl[.zst]` (`CodexRollouts.rolloutID`) — which is also its session id,
