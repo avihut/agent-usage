@@ -6,7 +6,7 @@ import UsageCore
 /// hasn't landed is NAMED — its activity is absent, not zero, and a merged
 /// total without it is partial — and activity served from the previous
 /// run's cached scan says how old it is. Nothing at all once every account
-/// in scope has its own scan.
+/// in scope has been scanned by this run's engine.
 struct ActivityProvenanceCaption: View {
     struct Entry: Equatable {
         let name: String
