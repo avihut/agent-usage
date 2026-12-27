@@ -268,13 +268,20 @@ struct ActivityFollowerTests {
 
     private final class Face {
         var tokens: [Int] = []
+        /// What the face says of the activity as each landing arrives.
+        var statuses: [ActivityStatus] = []
         var asked = 0
         private(set) var follower: ActivityFollower!
 
         @MainActor init(_ source: any LocalActivitySource) {
             follower = ActivityFollower(
                 source: source, askForScan: { [weak self] in self?.asked += 1 },
-                onLanding: { [weak self] in self?.tokens.append($0.activity.first?.tokens ?? 0) })
+                onLanding: { [weak self] in
+                    guard let self else { return }
+                    // 0 stands for an empty landing.
+                    tokens.append($0.activity.first?.tokens ?? 0)
+                    statuses.append(follower.status)
+                })
         }
     }
 
@@ -343,6 +350,30 @@ struct ActivityFollowerTests {
             face.follower.look(fresh: true)
             #expect(await eventually { face.tokens == [-1, -1] })
             #expect(face.asked == 0)
+        }
+    }
+
+    @Test("an old saved scan shows at once with its age, then the own scan: never an empty landing")
+    func oldSavedScanThenOwn() async throws {
+        // Nobody speaks for the account; or the engine reports a scan far
+        // newer than the saved one, which was never saved.
+        for host in [nil, ActivityStatus.scanned(at: Date())] {
+            let source = CountingSource()
+            let saved = Date().addingTimeInterval(-86400)
+            source.save(tokens: 7, at: saved)
+            let face = Face(source)
+            #expect(face.follower.status == .scanning)
+            face.follower.follow(host)
+            #expect(await eventually { face.tokens.count == 2 })
+            #expect(face.tokens == [7, -1])
+            #expect(face.statuses.first == .cached(asOf: saved))
+            #expect(face.statuses.last?.state == .scanned)
+            #expect(try #require(face.statuses.last?.asOf) > saved)
+            // The digests after it change nothing.
+            face.follower.follow(host)
+            face.follower.look()
+            #expect(source.reads == 1 && source.ownScans == 1)
+            #expect(face.tokens == [7, -1])
         }
     }
 
