@@ -11,6 +11,8 @@ public struct CodexActivitySource: LocalActivitySource {
     private let root: URL
     private let cacheURL: URL
     private let calendar: Calendar
+    /// The rollouts that are growing, for the engine's own scans.
+    let live = LiveFiles<RolloutFold>()
 
     public init(root: URL, cacheDirectory: URL, calendar: Calendar = .current) {
         self.root = root
@@ -22,14 +24,17 @@ public struct CodexActivitySource: LocalActivitySource {
     public var displayPath: String { "~/.codex/sessions" }
 
     public func scanTranscripts(now: Date) -> TranscriptScan {
-        scan(now: now, persistCache: true)
+        scan(now: now, persistCache: true, live: live)
     }
 
     public func scanTranscriptsReadOnly(now: Date) -> TranscriptScan {
-        scan(now: now, persistCache: false)
+        scan(now: now, persistCache: false, live: nil)
     }
 
-    private func scan(now: Date, persistCache: Bool) -> TranscriptScan {
+    /// `live` as in Claude's scan: of a rollout that is growing only the new
+    /// lines are read, and the result is the same without it.
+    func scan(now: Date, persistCache: Bool, live: LiveFiles<RolloutFold>?) -> TranscriptScan {
+        var turn = LiveFiles.Turn(live, now: now)
         let store = KeptTokenHistoryStore(cacheURL: cacheURL)
         // Before the cache: a save gives way to one made after this point.
         var opened = store.open(now: now)
@@ -59,7 +64,7 @@ public struct CodexActivitySource: LocalActivitySource {
             // open, permissions, I/O) — caches nothing: the next scan retries,
             // and a record already held stands until then rather than the
             // session vanishing for a scan.
-            guard let record = parse(url: url, mtime: mtime, size: size) else {
+            guard let record = parse(url: url, mtime: mtime, size: size, turn: &turn) else {
                 files[path] = held
                 continue
             }
@@ -86,6 +91,7 @@ public struct CodexActivitySource: LocalActivitySource {
             opened.history.absorb(last, key: Self.key(ofPath: path))
         }
         opened.history.dropCovered(by: returned(Self.onePerRollout(files), in: opened.history))
+        turn.end { files[$0] != nil }
 
         if persistCache,
            let data = try? JSONEncoder().encode(CacheFile(version: Self.cacheVersion, files: files)) {
@@ -293,9 +299,9 @@ public struct CodexActivitySource: LocalActivitySource {
             guard !Task.isCancelled else { return nil }
             guard let values = try? url.resourceValues(
                 forKeys: [.contentModificationDateKey, .fileSizeKey]),
-                let record = parse(
+                let record = parseWhole(
                     url: url, mtime: values.contentModificationDate ?? .distantPast,
-                    size: values.fileSize ?? 0, stopsWhenCancelled: true),
+                    size: values.fileSize ?? 0),
                 record.undecodable == nil,
                 let lines = CodexRollouts.lines(of: url, stopsWhenCancelled: true)
             else { continue }
@@ -351,7 +357,7 @@ public struct CodexActivitySource: LocalActivitySource {
 
     // MARK: Parsing
 
-    private struct SlotKey: Hashable {
+    fileprivate struct SlotKey: Hashable {
         let t: Date
         let model: String
     }
@@ -361,7 +367,7 @@ public struct CodexActivitySource: LocalActivitySource {
         var files: [String: FileRecord]
     }
 
-    private struct FileRecord: Codable {
+    fileprivate struct FileRecord: Codable {
         let mtime: Date
         let size: Int
         let slots: [TokenSlot]
@@ -384,7 +390,7 @@ public struct CodexActivitySource: LocalActivitySource {
         }
     }
 
-    private struct DayTally: Codable {
+    fileprivate struct DayTally: Codable {
         let day: Date
         var tokens: Int
         var messages: Int
@@ -396,13 +402,18 @@ public struct CodexActivitySource: LocalActivitySource {
     /// first-prompt preview — the one sanctioned prompt-text persistence,
     /// mirroring the Claude scanner's contract (spec §10). Calls, prompts,
     /// and models stay derived from `days`, never stored twice.
-    private struct SessionMeta: Codable {
+    fileprivate struct SessionMeta: Codable {
         var title: String?
         var cwd: String?
         var cliVersion: String?
         var start: Date?
         var end: Date?
         var stretches: [DateInterval] = []
+
+        mutating func touch(_ date: Date) {
+            if start.map({ date < $0 }) ?? true { start = date }
+            if end.map({ date > $0 }) ?? true { end = date }
+        }
     }
 
     /// v2 (0.31.0): per-file session summaries joined the cache.
@@ -412,95 +423,126 @@ public struct CodexActivitySource: LocalActivitySource {
     /// Nil when the file couldn't be read at all (gone, permissions, I/O) —
     /// not cached, so the next scan retries it.
     private func parse(
+        url: URL, mtime: Date, size: Int, turn: inout LiveFiles<RolloutFold>.Turn
+    ) -> FileRecord? {
+        // A compressed rollout never grows: read once, held never.
+        guard !CodexRollouts.isCompressed(url) else {
+            return parseCompressed(url: url, mtime: mtime, size: size)
+        }
+        return turn.fold(of: url, empty: RolloutFold(calendar: calendar))?
+            .finish(mtime: mtime, size: size)
+    }
+
+    /// One rollout read whole, for its detail.
+    private func parseWhole(url: URL, mtime: Date, size: Int) -> FileRecord? {
+        guard !CodexRollouts.isCompressed(url) else {
+            return parseCompressed(url: url, mtime: mtime, size: size, stopsWhenCancelled: true)
+        }
+        var file = LiveFile(empty: RolloutFold(calendar: calendar))
+        guard file.update(from: url, stopsWhenCancelled: true) else { return nil }
+        return file.current.finish(mtime: mtime, size: size)
+    }
+
+    private func parseCompressed(
         url: URL, mtime: Date, size: Int, stopsWhenCancelled: Bool = false
     ) -> FileRecord? {
-        var slots: [SlotKey: TokenTally] = [:]
-        var days: [Date: DayTally] = [:]
-        var calls = CodexCallCounter()
-        var currentModel = "unknown"
-        var meta = SessionMeta()
-        var activeMinutes: Set<Date> = []
+        guard let lines = CodexRollouts.lines(of: url, stopsWhenCancelled: stopsWhenCancelled)
+        else { return nil }
+        var fold = RolloutFold(calendar: calendar)
+        let decoder = JSONDecoder()
+        for line in lines { fold.feed(line, decoder: decoder) }
+        // A stream that failed part-way counts for nothing — never half a
+        // file. Bad bytes are remembered (by decoder revision); a read
+        // error is retried.
+        if let failure = lines.failure {
+            guard failure.isFormatError else { return nil }
+            return FileRecord(
+                mtime: mtime, size: size, slots: [], days: [], session: nil,
+                undecodable: ZstdDecoder.revision)
+        }
+        return fold.finish(mtime: mtime, size: size)
+    }
 
-        func touch(_ date: Date) {
-            if meta.start.map({ date < $0 }) ?? true { meta.start = date }
-            if meta.end.map({ date > $0 }) ?? true { meta.end = date }
+    /// What a rollout's lines add up to so far. Everything in it only adds up
+    /// from top to bottom, so nothing waits for the end but the stitching.
+    struct RolloutFold: LineFold {
+        private let calendar: Calendar
+        private var slots: [SlotKey: TokenTally] = [:]
+        private var days: [Date: DayTally] = [:]
+        private var calls = CodexCallCounter()
+        private var currentModel = "unknown"
+        private var meta = SessionMeta()
+        private var activeMinutes: Set<Date> = []
+
+        init(calendar: Calendar) { self.calendar = calendar }
+
+        var weight: Int { slots.count * 200 + days.count * 500 + activeMinutes.count * 16 }
+
+        mutating func feed(_ line: Data, decoder: JSONDecoder) {
+            guard let record = try? decoder.decode(CodexRollouts.RolloutLine.self, from: line)
+            else { return }
+            if record.type == "turn_context", let model = record.payload?.model {
+                currentModel = model
+                return
+            }
+            if record.type == "session_meta", let payload = record.payload {
+                if meta.cwd == nil { meta.cwd = payload.cwd }
+                if meta.cliVersion == nil { meta.cliVersion = payload.cliVersion }
+                return
+            }
+            guard record.type == "event_msg", let payload = record.payload,
+                  let stamp = record.timestamp.flatMap(FlexibleISO8601.date(from:))
+            else { return }
+            let day = calendar.startOfDay(for: stamp)
+            switch payload.type {
+            case "user_message":
+                var tally = days[day] ?? DayTally(
+                    day: day, tokens: 0, messages: 0, prompts: 0, models: [:])
+                tally.prompts += 1
+                days[day] = tally
+                meta.touch(stamp)
+                if meta.title == nil, let text = payload.message {
+                    meta.title = PromptPreview.scrub(text)
+                }
+            case "token_count":
+                guard let delta = calls.tally(for: payload.info) else { return }
+                let minute = Date(
+                    timeIntervalSince1970: (stamp.timeIntervalSince1970 / 60)
+                        .rounded(.down) * 60)
+                var slot = slots[SlotKey(t: minute, model: currentModel)] ?? TokenTally()
+                slot.add(delta)
+                slots[SlotKey(t: minute, model: currentModel)] = slot
+                var tally = days[day] ?? DayTally(
+                    day: day, tokens: 0, messages: 0, prompts: 0, models: [:])
+                tally.tokens += delta.total
+                tally.messages += 1
+                var model = tally.models[currentModel] ?? TokenTally()
+                model.add(delta)
+                tally.models[currentModel] = model
+                days[day] = tally
+                meta.touch(stamp)
+                activeMinutes.insert(minute)
+            default:
+                return
+            }
         }
 
-        if let lines = CodexRollouts.lines(of: url, stopsWhenCancelled: stopsWhenCancelled) {
-            for line in lines {
-                guard let record = try? JSONDecoder().decode(
-                    CodexRollouts.RolloutLine.self, from: Data(line))
-                else { continue }
-                if record.type == "turn_context", let model = record.payload?.model {
-                    currentModel = model
-                    continue
-                }
-                if record.type == "session_meta", let payload = record.payload {
-                    if meta.cwd == nil { meta.cwd = payload.cwd }
-                    if meta.cliVersion == nil { meta.cliVersion = payload.cliVersion }
-                    continue
-                }
-                guard record.type == "event_msg", let payload = record.payload,
-                      let stamp = record.timestamp.flatMap(FlexibleISO8601.date(from:))
-                else { continue }
-                let day = calendar.startOfDay(for: stamp)
-                switch payload.type {
-                case "user_message":
-                    var tally = days[day] ?? DayTally(
-                        day: day, tokens: 0, messages: 0, prompts: 0, models: [:])
-                    tally.prompts += 1
-                    days[day] = tally
-                    touch(stamp)
-                    if meta.title == nil, let text = payload.message {
-                        meta.title = PromptPreview.scrub(text)
-                    }
-                case "token_count":
-                    guard let delta = calls.tally(for: payload.info) else { continue }
-                    let minute = Date(
-                        timeIntervalSince1970: (stamp.timeIntervalSince1970 / 60)
-                            .rounded(.down) * 60)
-                    var slot = slots[SlotKey(t: minute, model: currentModel)] ?? TokenTally()
-                    slot.add(delta)
-                    slots[SlotKey(t: minute, model: currentModel)] = slot
-                    var tally = days[day] ?? DayTally(
-                        day: day, tokens: 0, messages: 0, prompts: 0, models: [:])
-                    tally.tokens += delta.total
-                    tally.messages += 1
-                    var model = tally.models[currentModel] ?? TokenTally()
-                    model.add(delta)
-                    tally.models[currentModel] = model
-                    days[day] = tally
-                    touch(stamp)
-                    activeMinutes.insert(minute)
-                default:
-                    continue
-                }
+        fileprivate func finish(mtime: Date, size: Int) -> FileRecord {
+            var meta = meta
+            if !activeMinutes.isEmpty {
+                // Chronological before stitching — stitch merges garbage silently
+                // on unsorted input.
+                let runs = activeMinutes.sorted().map { DateInterval(start: $0, duration: 60) }
+                meta.stretches = ActivityGrace.stitch(runs, grace: ActivityGrace.defaultSeconds)
             }
-            // A stream that failed part-way counts for nothing — never half a
-            // file. Bad bytes are remembered (by decoder revision); a read
-            // error is retried.
-            if let failure = lines.failure {
-                guard failure.isFormatError else { return nil }
-                return FileRecord(
-                    mtime: mtime, size: size, slots: [], days: [], session: nil,
-                    undecodable: ZstdDecoder.revision)
-            }
-        } else {
-            return nil
+            return FileRecord(
+                mtime: mtime, size: size,
+                slots: slots
+                    .map { TokenSlot(t: $0.key.t, model: $0.key.model, tally: $0.value) }
+                    .sorted { ($0.t, $0.model) < ($1.t, $1.model) },
+                days: days.values.sorted { $0.day < $1.day },
+                session: meta.start == nil && meta.title == nil ? nil : meta)
         }
-        if !activeMinutes.isEmpty {
-            // Chronological before stitching — stitch merges garbage silently
-            // on unsorted input.
-            let runs = activeMinutes.sorted().map { DateInterval(start: $0, duration: 60) }
-            meta.stretches = ActivityGrace.stitch(runs, grace: ActivityGrace.defaultSeconds)
-        }
-        return FileRecord(
-            mtime: mtime, size: size,
-            slots: slots
-                .map { TokenSlot(t: $0.key.t, model: $0.key.model, tally: $0.value) }
-                .sorted { $0.t < $1.t },
-            days: days.values.sorted { $0.day < $1.day },
-            session: meta.start == nil && meta.title == nil ? nil : meta)
     }
 
     /// The versions whose records still say what a deleted rollout counted:
