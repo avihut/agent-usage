@@ -9,8 +9,8 @@ import UsageCore
 /// cards intact); commands go back over the control socket. Everything
 /// this class touches on disk it touches READ-ONLY — the digest, the
 /// profile's sample history and window ledger, the provider's pricing
-/// cache, and the transcript trees (scans never persist their parse
-/// cache) — the lease holder stays the sole writer.
+/// cache, and the scan the engine saved (or, without one, the transcript
+/// trees) — the lease holder stays the sole writer.
 @MainActor
 @Observable
 final class DigestClient {
@@ -69,9 +69,9 @@ final class DigestClient {
     /// Optimistic: set when this process asks for a refresh, cleared when
     /// the next digest heartbeat lands.
     private(set) var isRefreshing = false
-    /// This face's activity provenance. With a local scan it is the local
-    /// scan's own — scanning, then the host's cached parse (read-only), then
-    /// scanned; with none (`--demo-digest`) it is the digest section's.
+    /// This face's activity provenance, dated by the scan the numbers come
+    /// from: the engine's saved one, or this face's own. With no local source
+    /// (`--demo-digest`) it is the digest section's.
     private(set) var activityStatus: ActivityStatus?
     /// The host's liveness, as the shared feed last judged it.
     var engineLiveness: EngineLiveness { feed.liveness }
@@ -106,8 +106,9 @@ final class DigestClient {
     private let windowLedger: WindowLedger
     private let supportDirectory: URL
     private let pricingService: PricingService
-    private var lastScan: Date?
-    private var isScanning = false
+    @ObservationIgnored private var follower: ActivityFollower?
+    /// What the digest says of this account's activity; nil when it doesn't.
+    @ObservationIgnored private var hostActivity: ActivityStatus?
 
     /// TWO ids, never one (0.101.0, user-reported: Codex's card drew no
     /// percent line and scaled its model curves to the plot). `profileID` is
@@ -141,9 +142,10 @@ final class DigestClient {
         self.pricing = pricingService.current()
 
         activityStatus = localActivity == nil ? nil : .scanning
+        follower = localActivity.map(makeFollower)
         applyFromFeed()
         reloadArtifacts()
-        warmStart()
+        followActivity()
         observeFeed()
     }
 
@@ -155,6 +157,7 @@ final class DigestClient {
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
+        follower?.stop()
     }
 
     // MARK: - Commands (socket)
@@ -215,55 +218,35 @@ final class DigestClient {
 
     // MARK: - Local read-only work
 
-    /// Same 60s throttle as the engine's scan, force included — but never
-    /// persisting the parse cache, and never seeding the color ledger
-    /// (that is the engine's job).
+    /// Looks for a newer scan the engine saved (`ActivityFollower`). `force`
+    /// also has the engine scan now when that one isn't recent; the numbers
+    /// at hand show meanwhile.
     func scanActivity(force: Bool = false) {
-        guard !isShutDown, !isScanning, let source = localActivity else { return }
-        if !force, let last = lastScan, Date().timeIntervalSince(last) < 60 { return }
-        lastScan = Date()
-        isScanning = true
-        Task.detached(priority: EngineWork.heavy) { [weak self] in
-            let scan = source.scanTranscriptsReadOnly(now: Date())
-            let activity = ActivityMerge.merge(
-                transcripts: scan.daily, prompts: source.scanPromptDays())
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.activity = activity
-                self.tokenTimeline = scan.timeline
-                self.sessions = scan.sessions
-                self.activityStatus = .scanned(at: Date())
-                self.isScanning = false
-            }
-        }
+        follower?.look(fresh: force)
     }
 
-    /// The host's last complete scan at once, read from its parse cache
-    /// without writing it (`LocalActivitySource.cachedScan`), then this
-    /// face's own read-only scan — the same order the engine starts in.
-    private func warmStart() {
-        guard let source = localActivity else { return }
-        // The cached pass is the bounded step a person waits on (0.72 s at
-        // user-initiated, 52.7 s at utility under load — docs/DAEMON.md).
-        Task.detached(priority: EngineWork.startup) { [weak self] in
-            let cached = source.cachedScan(now: Date())
-            let merged = cached.map {
-                ActivityMerge.merge(transcripts: $0.scan.daily, prompts: source.scanPromptDays())
-            }
-            await MainActor.run { [weak self] in
+    private func makeFollower(_ source: any LocalActivitySource) -> ActivityFollower {
+        ActivityFollower(
+            source: source, askForScan: { [weak self] in self?.send(.scanNow) },
+            onLanding: { [weak self] landing in
                 guard let self, !self.isShutDown else { return }
-                // A scan that landed first (the feed's own) already did the
-                // full pass: neither the cached data nor a second scan.
-                let scanned = self.activityStatus?.state == .scanned
-                if let cached, let merged, self.activityStatus?.isScanning ?? false {
-                    self.activity = merged
-                    self.tokenTimeline = cached.scan.timeline
-                    self.sessions = cached.scan.sessions
-                    self.activityStatus = .cached(asOf: cached.asOf)
-                }
-                if !scanned { self.scanActivity(force: true) }
-            }
-        }
+                self.activity = landing.activity
+                self.tokenTimeline = landing.timeline
+                self.sessions = landing.sessions
+                self.noteActivityStatus()
+            })
+    }
+
+    /// Hands the follower what the digest says of this account's activity.
+    private func followActivity() {
+        guard let follower else { return }
+        follower.follow(hostActivity)
+        noteActivityStatus()
+    }
+
+    private func noteActivityStatus() {
+        guard let status = follower?.status, status != activityStatus else { return }
+        activityStatus = status
     }
 
     func sessionDetail(id: String) async -> SessionDetail? {
@@ -294,9 +277,7 @@ final class DigestClient {
                 guard let self, !self.isShutDown else { return }
                 self.applyFromFeed()
                 self.reloadArtifacts()
-                // The digest changing usually means the engine scanned or
-                // fetched; follow with our own read-only scan (throttled).
-                self.scanActivity()
+                self.followActivity()
                 self.observeFeed()
             }
         }
@@ -306,6 +287,7 @@ final class DigestClient {
         guard let digest = feed.digest else { return }
         guard let section = digest.viewing(profile: profileID) else {
             isUnknownToHost = true
+            hostActivity = nil
             return
         }
         isUnknownToHost = false
@@ -314,6 +296,7 @@ final class DigestClient {
 
     private func apply(_ digest: LiveState) {
         digestGeneratedAt = digest.engine.generatedAt
+        hostActivity = digest.activityStatus
         if !scansLocally {
             activity = DigestActivity.daily(from: digest.activity)
             sessions = DigestActivity.sessions(from: digest.sessions, models: digest.models)

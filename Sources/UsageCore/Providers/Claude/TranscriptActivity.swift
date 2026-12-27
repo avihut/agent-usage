@@ -573,6 +573,9 @@ public struct TranscriptScanner: Sendable {
         }
     }
 
+    /// When the last complete scan was saved.
+    public var savedScanAt: Date? { KeptTokenHistoryStore(cacheURL: cacheURL).savedAt }
+
     /// The previous complete scan's result exactly as its cache saved it —
     /// no stat, no parse, no write (2026-11-21). What a starting host
     /// publishes at once, while the full re-validation (tens of seconds to
@@ -581,9 +584,8 @@ public struct TranscriptScanner: Sendable {
     /// retention are dropped against `now`, as a scan would; the days are
     /// what they were. Nil when there is no usable cache.
     public func cachedScan(now: Date = Date()) -> CachedScan? {
-        guard let asOf = (try? FileManager.default.attributesOfItem(atPath: cacheURL.path))?[
-            .modificationDate] as? Date
-        else { return nil }
+        // Before the cache: a save in between shows as a newer time.
+        guard let asOf = savedScanAt else { return nil }
         let kept = KeptTokenHistoryStore(cacheURL: cacheURL).open(now: now).history
         guard let cache = savedCache(), !(cache.files.isEmpty && kept.records.isEmpty)
         else { return nil }

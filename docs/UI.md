@@ -588,9 +588,9 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   --demo-engine-busy --snapshot <dir>` — a fixed feed has no lease, so the
   hatch supplies the verdict.
 - SCANNING / CACHED: `UsageStore.activityStatus` (the engine's while
-  hosting; while a client, the local read-only scan's own — scanning, then
-  the host's parse cache read as saved, then scanned — or, under
-  `--demo-digest`, the digest section's). A caption above Activity
+  hosting; while a client, that of the engine's saved scan it reads, dated by
+  when that was saved: `cached` until the running engine has reported a scan,
+  then `scanned` for good — or, under `--demo-digest`, the digest section's). A caption above Activity
   (`ActivityProvenanceCaption`) NAMES every account in scope still
   scanning ("Claude Code: scanning…"), so a merged total without it reads
   as partial rather than whole — its activity is absent and contributes
@@ -600,7 +600,7 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   looked, and when every account in scope is scanning the Activity
   section's stats line (or its empty state, in place of "No local activity
   found") says "Scanning…". The caption disappears once every account in
-  scope has its own scan. A merged scope's count reads "1 of 2 agents"
+  scope has been scanned by this run's engine. A merged scope's count reads "1 of 2 agents"
   while one is still scanning (`ConsumptionInput.scanning`) — the words
   the digest's `allAgents`, the TUI and the CLI use, closing #43's noted
   gap.
@@ -710,9 +710,9 @@ and its bars keep the stale grey — the agent refreshes it on its next run.
   repoint the real launch agent, the hatch-launch lesson), and an
   unreadable file exits 2 rather than falling through to real data under a
   flag that promised none. Four leaks have been closed, and any new
-  client-side read is a fifth: (1) a client face SCANS TRANSCRIPTS itself
-  for the heatmap, the model table and the shortlist — the digest carries
-  rollups, not those — so a demo `DigestClient` makes no local activity
+  client-side read is a fifth: (1) a client face reads the engine's
+  saved scan, or scans the transcripts itself, for the heatmap, the model
+  table and the shortlist — the digest carries rollups, not those — so a demo `DigestClient` makes no local activity
   source (`scansLocally: false`) and takes `DigestActivity.daily/sessions`
   (core, tested) from the digest instead; (2) a client reads per-account
   HISTORY beside the digest, so the demo registry is handed

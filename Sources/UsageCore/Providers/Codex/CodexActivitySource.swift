@@ -94,13 +94,14 @@ public struct CodexActivitySource: LocalActivitySource {
         return aggregate(files, kept: opened.history, now: now)
     }
 
+    public var savedScanAt: Date? { KeptTokenHistoryStore(cacheURL: cacheURL).savedAt }
+
     /// The previous complete scan as its cache saved it — no walk, no
     /// parse, no write — dated by the cache file's mtime (2026-11-21; see
     /// `LocalActivitySource.cachedScan`).
     public func cachedScan(now: Date) -> CachedScan? {
-        guard let asOf = (try? FileManager.default.attributesOfItem(atPath: cacheURL.path))?[
-            .modificationDate] as? Date
-        else { return nil }
+        // Before the cache: a save in between shows as a newer time.
+        guard let asOf = savedScanAt else { return nil }
         let kept = KeptTokenHistoryStore(cacheURL: cacheURL).open(now: now).history
         guard let cache = savedCache(), cache.version == Self.cacheVersion,
               !(cache.files.isEmpty && kept.records.isEmpty)

@@ -546,6 +546,15 @@ struct MeteringHostTests {
         let landed = try #require(host.digest?.profiles?.first { $0.id == "default" })
         #expect(landed.activity?.todayTokens == 150)
         #expect(landed.sessions?.map(\.id) == ["work-00"])
+        // Saved before it was published: a face that reads the saved scan when
+        // the digest changes finds the one the digest reports.
+        let source = fixture.provider(for: fixture.standard).makeLocalActivity(
+            cacheDirectory: StorageScope.supportDirectory(
+                bundleID: "com.test.host", providerID: "claude", profileID: "default",
+                roots: fixture.roots))
+        let saved = try #require(source?.cachedScan(now: now))
+        #expect(saved.scan.sessions.map(\.id) == ["work-00"])
+        #expect(try #require(landed.activityStatus?.asOf) >= saved.asOf)
     }
 
     @Test("a cached pass lands as cached, never over this run's scan, and never as an index")

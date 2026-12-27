@@ -84,6 +84,11 @@ struct KeptTokenHistoryStore: Sendable {
 
     // MARK: Reading
 
+    /// When the cache was last saved, which is when its scan finished.
+    var savedAt: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: cacheURL.path))?[.modificationDate] as? Date
+    }
+
     /// Call BEFORE loading the cache: the stamp must not be newer than it.
     /// Reads only.
     func open(now: Date) -> Opened {
