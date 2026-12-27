@@ -21,9 +21,8 @@ import AppKit
 // MARK: - The design
 
 /// The one colour to choose; arrow and text follow from it. Finder writes the
-/// two names itself, in black or in white, and on this grey both can be read
-/// (4.6:1 either way).
-let background = 0x6F7680
+/// two names itself: over a picture in black, on a Mac in dark mode too.
+let background = 0xFFFFFF
 
 /// The window, title bar included, and the picture. The title bar hides a
 /// strip whose height differs between versions of macOS, so the lowest 40

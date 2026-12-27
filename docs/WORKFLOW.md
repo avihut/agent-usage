@@ -400,9 +400,11 @@ published ([Releasing the app](#releasing-the-app) has what is).
   - The alias names the volume's creation date and the picture's file number,
     so the layout is written into the mounted image, not into the folder it is
     made from.
-  - The background is a grey on which black and white can both be read, because
-    Finder picks the colour of the two names. It is one constant, `background`;
-    arrow and text follow from it.
+  - The background is white, and Finder picks the colour of the two names. Over
+    a picture it writes them in black in dark mode too: looked at on macOS 27,
+    not on older ones. Should one write them in white, `#6F7680` is a grey on
+    which both can be read. It is one constant, `background`; arrow and text
+    follow from it.
 - RELEASES CARRIED NO APP from 2026-09-20 to the first disk image
   (maintainer's decision: without a paid Developer ID and notarization,
   "download it, compile it with your own ID, and run it"). An Apple
