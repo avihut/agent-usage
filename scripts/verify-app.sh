@@ -2,7 +2,8 @@
 # Is this disk image fit to hand to a stranger? Reads it and changes nothing.
 #
 #   scripts/verify-app.sh <dmg>                universal, whole, hardened,
-#                                              entitled to nothing, right version
+#                                              entitled to nothing, right version,
+#                                              and its window is the designed one
 #   scripts/verify-app.sh <dmg> --notarized    and signed by OUR team, and this
 #                                              Mac's own Gatekeeper says so, as
 #                                              for a download
@@ -40,7 +41,7 @@ fi
 work=$(mktemp -d)
 mount=$work/mount
 cleanup() {
-    hdiutil detach -quiet "$mount" 2>/dev/null || true
+    hdiutil detach -quiet -force "$mount" 2>/dev/null || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -69,6 +70,10 @@ fi
 mkdir "$mount"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$image"
 [ "$(readlink "$mount/Applications")" = /Applications ] || fail "no Applications shortcut beside the app"
+# Two hidden files make the window; anything else would be a leftover.
+[ "$(find "$mount" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')" = ".DS_Store .background.tiff AgentUsage.app Applications " ] ||
+    fail "the image holds something other than the app, the Applications shortcut, the window's picture and its layout"
+swift scripts/image-window.swift check "$mount" || fail "the image's window is not the designed one"
 # Judged as a copy, because a copy is what a person runs.
 app=$work/AgentUsage.app
 ditto "$mount/AgentUsage.app" "$app"

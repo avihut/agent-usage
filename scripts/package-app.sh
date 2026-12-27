@@ -81,8 +81,17 @@ image=dist/AgentUsage-$version.dmg
 # Under .build, and gone at the end: a stray bundle carries the installed
 # app's identifier, and LaunchServices would offer it to the launch agent.
 stage=.build/package-app
-trap 'rm -rf "$stage"' EXIT
-rm -rf "$stage" "$image" dist/agent-usage-app.rb
+# Ejected first: `rm` would go through a mounted image. The traps are for a
+# Ctrl-C, which then ends here too; a second one can't interrupt the cleanup.
+cleanup() {
+    hdiutil detach -quiet -force "$stage/mount" 2>/dev/null || true
+    rm -rf "$stage"
+}
+trap 'trap "" INT TERM HUP; cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+cleanup
+rm -rf "$image" dist/agent-usage-app.rb
 mkdir -p "$stage/root" dist
 
 export CODESIGN_RELEASE=1
@@ -119,9 +128,35 @@ if [ "$mode" != --unnotarized ]; then
     xcrun stapler staple "$app"
 fi
 
+# The window: a picture and a saved layout beside the app, never inside it.
+# The layout names the image it is in, so it is written into the mounted image,
+# which is compressed afterwards. UTC, because an image records when it was
+# made in local time, and that says where.
+no_window() {
+    echo "package-app: $1. No image is better than one with a bare window: docs/WORKFLOW.md, Distribution" >&2
+    exit 1
+}
+eject() {
+    local try
+    for try in 1 2 3 4 5 6 7 8 9 10; do
+        # macOS's own notes about a writable disk.
+        rm -rf "$stage/mount/.fseventsd" "$stage/mount/.Trashes"
+        hdiutil detach -quiet "$stage/mount" 2>/dev/null && return 0
+        echo "The image is still in use, trying again ($try of 10)…"
+        sleep 2
+    done
+    return 1
+}
 ln -s /Applications "$stage/root/Applications"
-hdiutil create -quiet -volname "Agent Usage" -srcfolder "$stage/root" \
-    -fs HFS+ -format UDZO "$image"
+swift scripts/image-window.swift picture "$stage/root/.background.tiff" || no_window "the window's picture was not drawn"
+TZ=UTC hdiutil create -quiet -volname "Agent Usage" -srcfolder "$stage/root" \
+    -fs HFS+ -format UDRW "$stage/writable.dmg" || no_window "the image to write the window into was not made"
+mkdir "$stage/mount"
+hdiutil attach -quiet -nobrowse -mountpoint "$stage/mount" "$stage/writable.dmg" ||
+    no_window "the image could not be opened to write the window's layout"
+swift scripts/image-window.swift layout "$stage/mount" || no_window "the window's layout was not written"
+eject || no_window "the image could not be ejected after writing the window's layout"
+hdiutil convert -quiet "$stage/writable.dmg" -format UDZO -o "$image" || no_window "the image could not be compressed"
 scripts/sign.sh "$image"
 if [ "$mode" = --unnotarized ]; then
     scripts/verify-app.sh "$image"
