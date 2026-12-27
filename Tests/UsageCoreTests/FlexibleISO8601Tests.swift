@@ -69,14 +69,23 @@ struct FlexibleISO8601Tests {
     }
 
     /// The whole point: a corpus line must not cost a formatter allocation.
+    ///
+    /// Processor time of this thread, not real time: on a busy machine the
+    /// thread waits its turn, and that says nothing about the parser. The
+    /// process's own time would count the tests running beside this one. The
+    /// test must stay synchronous, so it can't change threads halfway.
+    ///
+    /// The limit is 25 µs a parse: far enough above the fast path for a debug
+    /// build on a slow runner, and far below a parser that builds its
+    /// formatters on every call, as the one before v0.91.0 did.
     @Test("the fast path parses a transcript line in microseconds")
     func fastPathIsFast() {
         let line = "2026-08-01T10:01:00.000Z"
-        let start = Date()
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         var hits = 0
         for _ in 0..<20_000 where FlexibleISO8601.date(from: line) != nil { hits += 1 }
-        let elapsed = Date().timeIntervalSince(start)
+        let spent = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
         #expect(hits == 20_000)
-        #expect(elapsed < 0.5, "20k parses took \(elapsed)s")
+        #expect(spent < 0.5, "20k parses took \(spent)s of processor time")
     }
 }
