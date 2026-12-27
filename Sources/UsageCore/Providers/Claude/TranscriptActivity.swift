@@ -131,6 +131,12 @@ public struct TranscriptScanner: Sendable {
         var isEmpty: Bool {
             self == SessionFileSummary()
         }
+
+        /// Widens the session's reach to include this moment.
+        mutating func touch(_ date: Date) {
+            if start.map({ date < $0 }) ?? true { start = date }
+            if end.map({ date > $0 }) ?? true { end = date }
+        }
     }
 
     struct FileEntry: Codable {
@@ -267,6 +273,20 @@ public struct TranscriptScanner: Sendable {
     /// `persistCache: false` is for out-of-process readers (usage-cli): they
     /// borrow the warm cache but must never race the app's writes.
     public func scan(now: Date = Date(), persistCache: Bool = true) -> TranscriptScan {
+        scan(now: now, persistCache: persistCache, live: nil)
+    }
+
+    /// `live` is an engine's memory of the transcripts that are growing: of
+    /// those only the new lines are read. Without it every changed one is read
+    /// whole, and the result is the same.
+    func scan(
+        now: Date, persistCache: Bool = true, live: LiveFiles<TranscriptFold>?
+    ) -> TranscriptScan {
+        var turn = LiveFiles.Turn(live, now: now)
+        func parse(_ url: URL, excluding: Set<UInt64> = []) -> FileParse? {
+            turn.fold(of: url, empty: TranscriptFold(), maxLineBytes: Self.maxLineBytes)?
+                .finish(excluding: excluding, days: dayFormatter)
+        }
         let fileManager = FileManager.default
         let store = KeptTokenHistoryStore(cacheURL: cacheURL)
         // Before the cache: a save gives way to one made after this point.
@@ -291,7 +311,7 @@ public struct TranscriptScanner: Sendable {
             if let cached = cache.files[path], cached.mtime == mtime, cached.size == size,
                !slotsTrimmed(cached, cutoff: cutoff) {
                 entry = cached
-            } else if let parsed = parseFile(item, collectRows: false) {
+            } else if let parsed = parse(item) {
                 entry = FileEntry(
                     mtime: mtime, size: size, days: parsed.days, slots: parsed.slots,
                     session: parsed.session, calls: Self.encodeCalls(parsed.calls), excluded: 0)
@@ -325,7 +345,8 @@ public struct TranscriptScanner: Sendable {
         keep(gone, cached: cache.files, live: files, in: &opened.history, cutoff: cutoff)
 
         // Second pass: exactly one file may count a call, so ownership is
-        // settled across the whole corpus and the losers reparse without it.
+        // settled across the whole corpus and the losers count again without
+        // it (from memory when they are live).
         // A file that owns everything it holds fingerprints to 0 and is
         // untouched, which is all but a handful. A loser that can't be read
         // again keeps what it counted, as a record — and since that decides
@@ -341,8 +362,7 @@ public struct TranscriptScanner: Sendable {
                 }
                 let mark = Self.fingerprint(disowned)
                 guard mark != entry.excluded else { continue }
-                guard let parsed = parseFile(
-                    URL(fileURLWithPath: path), collectRows: false, excluding: disowned)
+                guard let parsed = parse(URL(fileURLWithPath: path), excluding: disowned)
                 else {
                     unreadable.append(path)
                     continue
@@ -361,6 +381,7 @@ public struct TranscriptScanner: Sendable {
                 live: files, in: &opened.history, cutoff: cutoff)
         }
         opened.history.dropCovered(by: Self.returned(files, in: opened.history))
+        turn.end { files[$0] != nil }
 
         if persistCache,
            let data = try? JSONEncoder().encode(CacheFile(version: Self.cacheVersion, files: files)) {

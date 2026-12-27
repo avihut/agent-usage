@@ -253,7 +253,7 @@ extension TranscriptScanner {
     /// Dead branches' assistant calls are untouched: those tokens were
     /// billed, and cost must stay honest.
     private static func survivingPromptIndexes(
-        candidates: [PromptCandidate], parents: Set<String>
+        candidates: [PromptCandidate], parents: Set<UInt64>
     ) -> Set<Int> {
         var groupCounts: [String: Int] = [:]
         var lastOfGroup: [String: Int] = [:]
@@ -272,61 +272,178 @@ extension TranscriptScanner {
                 survivors.insert(index)
                 continue
             }
-            if parents.contains(uuid) { survivors.insert(index) }
+            if parents.contains(stableHash(uuid)) { survivors.insert(index) }
         }
         return survivors
     }
 
-    /// One pass over one transcript. Rules run in a deliberate order: the
-    /// metadata/title/prompt rules must see every line BEFORE the usage
-    /// keep-rule — `ai-title` records have no timestamp and user records no
-    /// usage, so the guard that filters tally lines would eat them first.
-    /// Returns nil on task cancellation (checked when collecting rows).
+    /// One transcript, read whole: a fold that starts with nothing. Nil when
+    /// the file can't be read (that is not an empty transcript) or, while rows
+    /// are collected, when the task was cancelled.
     ///
-    /// `excluding` names calls another file owns — one call is echoed
-    /// verbatim into every subagent transcript forked from it, and into a
-    /// resumed session's copy of its history, so the same request id can
-    /// legitimately appear in several files. Excluded calls are dropped from
-    /// every tally and row but still listed in `calls`, which is what keeps
-    /// ownership recomputable without reparsing. Nil too when the file can't
-    /// be read: that is not an empty transcript.
+    /// `excluding` as in `TranscriptFold.finish`.
     func parseFile(
         _ url: URL, collectRows: Bool, excluding: Set<UInt64> = []
     ) -> FileParse? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        let formatter = dayFormatter
-        var result = FileParse()
-        var days: [String: DayCount] = [:]
-        var slots: [SlotKey: TokenTally] = [:]
-        var meta = SessionFileSummary()
-        var aiTitle: String?
-        var legacyTitle: String?
-        var toolUseIDs = Set<String>()
-        var activeMinutes = Set<Date>()
-        var promptCandidates: [PromptCandidate] = []
-        var allParentUuids = Set<String>()
-        var lineNumber = 0
-        // Winners by dedup key, resolved only once the file is exhausted.
-        // `unkeyed` holds the records that carry no id to collapse on — they
-        // can't be duplicates of anything, and must never share a synthetic
-        // key, which would collapse them against each other.
-        var pending: [String: PendingCall] = [:]
-        var unkeyed: [PendingCall] = []
+        var file = LiveFile(empty: TranscriptFold(collectRows: collectRows))
+        guard file.update(
+            from: url, maxLineBytes: Self.maxLineBytes, stopsWhenCancelled: collectRows)
+        else { return nil }
+        return file.current.finish(excluding: excluding, days: dayFormatter)
+    }
 
-        func touch(_ date: Date) {
-            if meta.start.map({ date < $0 }) ?? true { meta.start = date }
-            if meta.end.map({ date > $0 }) ?? true { meta.end = date }
+    /// No line of a transcript is too long to count.
+    static let maxLineBytes = Int.max
+
+    /// What a transcript's lines add up to so far. Rules run in a deliberate
+    /// order: the metadata/title/prompt rules must see every line BEFORE the
+    /// usage keep-rule — `ai-title` records have no timestamp and user records
+    /// no usage, so the guard that filters tally lines would eat them first.
+    ///
+    /// Only what no later line can change is settled in `feed`. The rest —
+    /// which record of a call wins, which prompts live, every total — waits
+    /// for `finish`, which changes nothing here: the file may grow, and the
+    /// fold goes on. A new field that later lines can still change belongs in
+    /// `finish` too.
+    struct TranscriptFold: LineFold {
+        private let collectRows: Bool
+        private var rows: [SessionEvent] = []
+        private var truncated = false
+        private var meta = SessionFileSummary()
+        private var aiTitle: String?
+        private var legacyTitle: String?
+        /// Hashed (`stableHash`), like the parent links: only counted and
+        /// looked up, and an eighth of the memory of their text.
+        private var toolUseIDs = Set<UInt64>()
+        private var parentUuids = Set<UInt64>()
+        private var promptCandidates: [PromptCandidate] = []
+        /// Winners by dedup key. `unkeyed` holds the records that carry no id
+        /// to collapse on — they can't be duplicates of anything, and must
+        /// never share a synthetic key, which would collapse them against each
+        /// other.
+        private var pending: [String: PendingCall] = [:]
+        private var unkeyed: [PendingCall] = []
+
+        init(collectRows: Bool = false) { self.collectRows = collectRows }
+
+        /// Measured on a made-up session: about 250 bytes a call, 14 a hash.
+        var weight: Int {
+            pending.count * 250 + unkeyed.count * 100 + promptCandidates.count * 400
+                + (toolUseIDs.count + parentUuids.count) * 14
         }
 
-        func appendRow(_ t: Date, _ kind: SessionEvent.Kind) -> Int? {
+        mutating func feed(_ raw: Data, decoder: JSONDecoder) {
+            guard let line = try? decoder.decode(Line.self, from: raw) else {
+                return
+            }
+
+            // Every line's parent link feeds the descendant test that
+            // resolves sibling prompt groups in `finish`.
+            if let parent = line.parentUuid { parentUuids.insert(TranscriptScanner.stableHash(parent)) }
+
+            // Identity scalars: first non-nil sticks (cwd verifiably varies
+            // mid-session; first-seen is the session's stable identity).
+            if meta.cwd == nil { meta.cwd = line.cwd }
+            if meta.gitBranch == nil { meta.gitBranch = line.gitBranch }
+            if meta.entrypoint == nil { meta.entrypoint = line.entrypoint }
+            // The highest one, though: a session resumed after an update is
+            // written by both, and what runs here now is asked of it
+            // (`ClaudeSavedResets.agentVersion`).
+            if meta.version == nil {
+                meta.version = line.version
+            } else if line.version != meta.version,
+                      let seen = line.version.flatMap(ClaudeCodeVersion.init),
+                      let kept = meta.version.flatMap(ClaudeCodeVersion.init), seen > kept {
+                meta.version = seen.text
+            }
+
+            // Titles: the file's LAST non-blank ai-title represents the
+            // session (they repeat and change mid-file). `summary` records
+            // are a legacy shape kept defensively.
+            if line.type == "ai-title" {
+                if let title = TranscriptScanner.nonBlank(line.aiTitle) { aiTitle = title }
+                return
+            }
+            if line.type == "summary" {
+                if let title = TranscriptScanner.nonBlank(line.summary) { legacyTitle = title }
+                return
+            }
+            // Queue operations duplicate their content as a real user record
+            // on dequeue — counting both would double prompts.
+            if line.type == "queue-operation" { return }
+
+            let date = line.timestamp.flatMap { FlexibleISO8601.date(from: $0) }
+
+            // Tool calls: streamed lines of one API call each carry DISTINCT
+            // tool_use blocks while sharing usage — so this must see every
+            // assistant line, not just dedup winners, and must not require a
+            // timestamp or usage.
+            var lineToolUses = 0
+            if line.type == "assistant", let blocks = line.message?.content?.blocks {
+                for block in blocks where block.type == "tool_use" {
+                    lineToolUses += 1
+                    if let blockID = block.id { toolUseIDs.insert(TranscriptScanner.stableHash(blockID)) }
+                }
+            }
+
+            // Prompts, commands, compactions — non-sidechain user lines only.
+            if line.type == "user", line.isSidechain != true, line.isMeta != true {
+                if line.isCompactSummary == true {
+                    meta.compactions += 1
+                    if let date {
+                        meta.touch(date)
+                        _ = appendRow(date, .compaction)
+                    }
+                } else if let date,
+                          let user = try? decoder.decode(UserLine.self, from: raw),
+                          let content = user.message?.content,
+                          !content.hasToolResult,
+                          let text = content.text, !text.isEmpty {
+                    if TranscriptScanner.isSkippableUserText(text) || line.promptSource == "system" {
+                        // Command output, caveats, task notifications — noise.
+                    } else if let command = PromptPreview.commandName(text) {
+                        _ = appendRow(date, .command(name: command))
+                    } else if let preview = PromptPreview.scrub(text) {
+                        // Buffered, not counted: whether this prompt is real
+                        // or a retry's dead sibling is only decidable once
+                        // every parent link has been seen.
+                        promptCandidates.append(PromptCandidate(
+                            uuid: line.uuid, parentUuid: line.parentUuid,
+                            t: date, preview: preview,
+                            rowIndex: appendRow(date, .prompt(preview: preview))))
+                    }
+                }
+            }
+
+            // Only timestamped lines carrying usage can move tallies; whether
+            // a record actually moved any is `record`'s own guard, so a turn
+            // whose own usage is empty still surrenders its sub-calls.
+            guard let usage = line.message?.usage, let date else { return }
+            let dedupKey = line.requestId ?? line.message?.id
+            let sidechain = line.isSidechain == true
+            record(
+                key: dedupKey, t: date, model: line.message?.model ?? "unknown",
+                tally: usage.tally, sidechain: sidechain, toolUses: lineToolUses)
+            // An advisor sub-call is a separate call to a separate model,
+            // billed on top of the line's own usage. It takes the line's
+            // dedup key suffixed by position, so the sibling lines that each
+            // restate the whole iterations array collapse onto one record.
+            for (index, advisor) in usage.advisorTallies.enumerated() {
+                record(
+                    key: dedupKey.map { "\($0):advisor:\(index)" }, t: date,
+                    model: advisor.model, tally: advisor.tally, sidechain: sidechain,
+                    toolUses: 0)
+            }
+        }
+
+        private mutating func appendRow(_ t: Date, _ kind: SessionEvent.Kind) -> Int? {
             guard collectRows else { return nil }
-            guard result.rows.count < Self.detailRowCap else {
-                result.truncated = true
+            guard rows.count < TranscriptScanner.detailRowCap else {
+                truncated = true
                 return nil
             }
-            let index = result.rows.count
-            result.rows.append(SessionEvent(id: index, t: t, kind: kind))
+            let index = rows.count
+            rows.append(SessionEvent(id: index, t: t, kind: kind))
             return index
         }
 
@@ -334,7 +451,7 @@ extension TranscriptScanner {
         /// row is created once, at the call's FIRST line so the detail
         /// timeline keeps file order, and restated in place as later lines
         /// raise the tally or add tool_use blocks.
-        func record(
+        private mutating func record(
             key: String?, t: Date, model: String, tally: TokenTally, sidechain: Bool,
             toolUses: Int
         ) {
@@ -359,7 +476,7 @@ extension TranscriptScanner {
             // Distinct tool_use blocks ride distinct streamed lines of one
             // call, so they accumulate across the group — winner or not.
             existing.toolUses += toolUses
-            if Self.outranks(tally: tally, sidechain: sidechain, existing: existing) {
+            if TranscriptScanner.outranks(tally: tally, sidechain: sidechain, existing: existing) {
                 existing.t = t
                 existing.model = model
                 existing.tally = tally
@@ -367,197 +484,106 @@ extension TranscriptScanner {
             }
             pending[key] = existing
             if let index = existing.rowIndex {
-                result.rows[index] = SessionEvent(
-                    id: index, t: result.rows[index].t,
+                rows[index] = SessionEvent(
+                    id: index, t: rows[index].t,
                     kind: .apiCall(
                         model: existing.model, tally: existing.tally,
                         toolUses: existing.toolUses))
             }
         }
 
-        func aggregate(_ call: PendingCall) {
-            let key = formatter.string(from: call.t)
-            var count = days[key] ?? DayCount(tokens: 0, messages: 0)
-            count.tokens += call.tally.total
-            count.messages += 1
-            var modelTally = count.models[call.model] ?? TokenTally()
-            modelTally.add(call.tally)
-            count.models[call.model] = modelTally
-            days[key] = count
+        /// The file's numbers as it stands. `excluding` names calls another file
+        /// owns — one call is echoed verbatim into every subagent transcript
+        /// forked from it, and into a resumed session's copy of its history, so
+        /// the same request id can legitimately appear in several files.
+        /// Excluded calls are dropped from every tally and row but still listed
+        /// in `calls`, which is what keeps ownership recomputable without
+        /// reading anything again.
+        func finish(excluding: Set<UInt64>, days formatter: DateFormatter) -> FileParse {
+            var result = FileParse(rows: rows, truncated: truncated)
+            var meta = meta
+            var days: [String: DayCount] = [:]
+            var slots: [SlotKey: TokenTally] = [:]
+            var activeMinutes = Set<Date>()
 
-            let minute = Date(
-                timeIntervalSince1970: (call.t.timeIntervalSince1970 / 60).rounded(.down) * 60)
-            let slotKey = SlotKey(t: minute, model: call.model)
-            var tally = slots[slotKey] ?? TokenTally()
-            tally.add(call.tally)
-            slots[slotKey] = tally
+            func aggregate(_ call: PendingCall) {
+                let key = formatter.string(from: call.t)
+                var count = days[key] ?? DayCount(tokens: 0, messages: 0)
+                count.tokens += call.tally.total
+                count.messages += 1
+                var modelTally = count.models[call.model] ?? TokenTally()
+                modelTally.add(call.tally)
+                count.models[call.model] = modelTally
+                days[key] = count
 
-            touch(call.t)
-            activeMinutes.insert(minute)
-        }
+                let minute = Date(
+                    timeIntervalSince1970: (call.t.timeIntervalSince1970 / 60).rounded(.down) * 60)
+                let slotKey = SlotKey(t: minute, model: call.model)
+                var tally = slots[slotKey] ?? TokenTally()
+                tally.add(call.tally)
+                slots[slotKey] = tally
 
-        for rawLine in data.split(separator: UInt8(ascii: "\n")) {
-            lineNumber += 1
-            if collectRows, lineNumber % 2048 == 0, Task.isCancelled { return nil }
-            guard let line = try? decoder.decode(Line.self, from: Data(rawLine)) else {
-                continue
+                meta.touch(call.t)
+                activeMinutes.insert(minute)
             }
 
-            // Every line's parent link feeds the descendant test that
-            // resolves sibling prompt groups after the loop.
-            if let parent = line.parentUuid { allParentUuids.insert(parent) }
-
-            // Identity scalars: first non-nil sticks (cwd verifiably varies
-            // mid-session; first-seen is the session's stable identity).
-            if meta.cwd == nil { meta.cwd = line.cwd }
-            if meta.gitBranch == nil { meta.gitBranch = line.gitBranch }
-            if meta.entrypoint == nil { meta.entrypoint = line.entrypoint }
-            // The highest one, though: a session resumed after an update is
-            // written by both, and what runs here now is asked of it
-            // (`ClaudeSavedResets.agentVersion`).
-            if meta.version == nil {
-                meta.version = line.version
-            } else if line.version != meta.version,
-                      let seen = line.version.flatMap(ClaudeCodeVersion.init),
-                      let kept = meta.version.flatMap(ClaudeCodeVersion.init), seen > kept {
-                meta.version = seen.text
-            }
-
-            // Titles: the file's LAST non-blank ai-title represents the
-            // session (they repeat and change mid-file). `summary` records
-            // are a legacy shape kept defensively.
-            if line.type == "ai-title" {
-                if let title = Self.nonBlank(line.aiTitle) { aiTitle = title }
-                continue
-            }
-            if line.type == "summary" {
-                if let title = Self.nonBlank(line.summary) { legacyTitle = title }
-                continue
-            }
-            // Queue operations duplicate their content as a real user record
-            // on dequeue — counting both would double prompts.
-            if line.type == "queue-operation" { continue }
-
-            let date = line.timestamp.flatMap { FlexibleISO8601.date(from: $0) }
-
-            // Tool calls: streamed lines of one API call each carry DISTINCT
-            // tool_use blocks while sharing usage — so this must see every
-            // assistant line, not just dedup winners, and must not require a
-            // timestamp or usage.
-            var lineToolUses = 0
-            if line.type == "assistant", let blocks = line.message?.content?.blocks {
-                for block in blocks where block.type == "tool_use" {
-                    lineToolUses += 1
-                    if let blockID = block.id { toolUseIDs.insert(blockID) }
+            // Deterministic order so the encoded call list is byte-stable across
+            // runs — the cache compares it, and an unstable order would look like
+            // a change on every scan.
+            var disownedRows = Set<Int>()
+            for key in pending.keys.sorted() {
+                guard let call = pending[key] else { continue }
+                let hash = TranscriptScanner.stableHash(key)
+                result.calls.append(CallKey(
+                    hash: hash, tokens: call.tally.total, sidechain: call.sidechain))
+                guard !excluding.contains(hash) else {
+                    if let index = call.rowIndex { disownedRows.insert(index) }
+                    continue
                 }
+                aggregate(call)
             }
+            // A call with no id to collapse on can't be another file's copy.
+            for call in unkeyed { aggregate(call) }
 
-            // Prompts, commands, compactions — non-sidechain user lines only.
-            if line.type == "user", line.isSidechain != true, line.isMeta != true {
-                if line.isCompactSummary == true {
-                    meta.compactions += 1
-                    if let date {
-                        touch(date)
-                        _ = appendRow(date, .compaction)
+            // Prompt candidates resolve now that every parent link is known:
+            // dead retry siblings drop from counts, the first prompt, start/end
+            // reach, and (when collecting) the rows themselves.
+            let survivorIndexes = TranscriptScanner.survivingPromptIndexes(
+                candidates: promptCandidates, parents: parentUuids)
+            let survivors = survivorIndexes.sorted().map { promptCandidates[$0] }
+            meta.prompts = survivors.count
+            meta.firstPrompt = survivors.first?.preview
+            for candidate in survivors { meta.touch(candidate.t) }
+            if collectRows {
+                // Dead retry siblings and calls another file owns leave the same
+                // way: one rebuild, so row.id == its index stays true.
+                var deadRows = disownedRows
+                if survivors.count < promptCandidates.count {
+                    deadRows.formUnion(promptCandidates.enumerated()
+                        .filter { !survivorIndexes.contains($0.offset) }
+                        .compactMap { $0.element.rowIndex })
+                }
+                if !deadRows.isEmpty {
+                    var kept: [SessionEvent] = []
+                    kept.reserveCapacity(result.rows.count - deadRows.count)
+                    for row in result.rows where !deadRows.contains(row.id) {
+                        kept.append(SessionEvent(id: kept.count, t: row.t, kind: row.kind))
                     }
-                } else if let date,
-                          let user = try? decoder.decode(UserLine.self, from: Data(rawLine)),
-                          let content = user.message?.content,
-                          !content.hasToolResult,
-                          let text = content.text, !text.isEmpty {
-                    if Self.isSkippableUserText(text) || line.promptSource == "system" {
-                        // Command output, caveats, task notifications — noise.
-                    } else if let command = PromptPreview.commandName(text) {
-                        _ = appendRow(date, .command(name: command))
-                    } else if let preview = PromptPreview.scrub(text) {
-                        // Buffered, not counted: whether this prompt is real
-                        // or a retry's dead sibling is only decidable once
-                        // every parent link has been seen.
-                        promptCandidates.append(PromptCandidate(
-                            uuid: line.uuid, parentUuid: line.parentUuid,
-                            t: date, preview: preview,
-                            rowIndex: appendRow(date, .prompt(preview: preview))))
-                    }
+                    result.rows = kept
                 }
             }
 
-            // Only timestamped lines carrying usage can move tallies; whether
-            // a record actually moved any is `record`'s own guard, so a turn
-            // whose own usage is empty still surrenders its sub-calls.
-            guard let usage = line.message?.usage, let date else { continue }
-            let dedupKey = line.requestId ?? line.message?.id
-            let sidechain = line.isSidechain == true
-            record(
-                key: dedupKey, t: date, model: line.message?.model ?? "unknown",
-                tally: usage.tally, sidechain: sidechain, toolUses: lineToolUses)
-            // An advisor sub-call is a separate call to a separate model,
-            // billed on top of the line's own usage. It takes the line's
-            // dedup key suffixed by position, so the sibling lines that each
-            // restate the whole iterations array collapse onto one record.
-            for (index, advisor) in usage.advisorTallies.enumerated() {
-                record(
-                    key: dedupKey.map { "\($0):advisor:\(index)" }, t: date,
-                    model: advisor.model, tally: advisor.tally, sidechain: sidechain,
-                    toolUses: 0)
-            }
+            meta.title = aiTitle ?? legacyTitle
+            meta.toolCalls = toolUseIDs.count
+            meta.stretches = TranscriptScanner.stitchedStretches(minutes: activeMinutes)
+
+            result.days = days
+            result.slots = slots
+                .map { TokenSlot(t: $0.key.t, model: $0.key.model, tally: $0.value) }
+                .sorted { ($0.t, $0.model) < ($1.t, $1.model) }
+            result.session = meta.isEmpty ? nil : meta
+            return result
         }
-
-        // Deterministic order so the encoded call list is byte-stable across
-        // runs — the cache compares it, and an unstable order would look like
-        // a change on every scan.
-        var disownedRows = Set<Int>()
-        for key in pending.keys.sorted() {
-            guard let call = pending[key] else { continue }
-            let hash = Self.stableHash(key)
-            result.calls.append(CallKey(
-                hash: hash, tokens: call.tally.total, sidechain: call.sidechain))
-            guard !excluding.contains(hash) else {
-                if let index = call.rowIndex { disownedRows.insert(index) }
-                continue
-            }
-            aggregate(call)
-        }
-        // A call with no id to collapse on can't be another file's copy.
-        for call in unkeyed { aggregate(call) }
-
-        // Prompt candidates resolve now that every parent link is known:
-        // dead retry siblings drop from counts, the first prompt, start/end
-        // reach, and (when collecting) the rows themselves.
-        let survivorIndexes = Self.survivingPromptIndexes(
-            candidates: promptCandidates, parents: allParentUuids)
-        let survivors = survivorIndexes.sorted().map { promptCandidates[$0] }
-        meta.prompts = survivors.count
-        meta.firstPrompt = survivors.first?.preview
-        for candidate in survivors { touch(candidate.t) }
-        if collectRows {
-            // Dead retry siblings and calls another file owns leave the same
-            // way: one rebuild, so row.id == its index stays true.
-            var deadRows = disownedRows
-            if survivors.count < promptCandidates.count {
-                deadRows.formUnion(promptCandidates.enumerated()
-                    .filter { !survivorIndexes.contains($0.offset) }
-                    .compactMap { $0.element.rowIndex })
-            }
-            if !deadRows.isEmpty {
-                var kept: [SessionEvent] = []
-                kept.reserveCapacity(result.rows.count - deadRows.count)
-                for row in result.rows where !deadRows.contains(row.id) {
-                    kept.append(SessionEvent(id: kept.count, t: row.t, kind: row.kind))
-                }
-                result.rows = kept
-            }
-        }
-
-        meta.title = aiTitle ?? legacyTitle
-        meta.toolCalls = toolUseIDs.count
-        meta.stretches = Self.stitchedStretches(minutes: activeMinutes)
-
-        result.days = days
-        result.slots = slots
-            .map { TokenSlot(t: $0.key.t, model: $0.key.model, tally: $0.value) }
-            .sorted { ($0.t, $0.model) < ($1.t, $1.model) }
-        result.session = meta.isEmpty ? nil : meta
-        return result
     }
 
     /// Active minutes → chronological 60s runs → grace-stitched stretches.
