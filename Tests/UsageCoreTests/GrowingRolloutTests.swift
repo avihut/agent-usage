@@ -7,10 +7,17 @@ private struct GrowingRollouts {
     typealias Memory = LiveFiles<CodexActivitySource.RolloutFold>
     let tree: GrowingTree
     let memory: Memory
+    let read: Box<Int>
 
-    init(memory: Memory = Memory()) throws {
+    init() throws {
         tree = try GrowingTree()
-        self.memory = memory
+        let read = Box(0)
+        self.read = read
+        memory = Memory { handle, offset, count in
+            let data = try LineReader.plainRead(handle, offset, count)
+            read.mutate { $0 += data?.count ?? 0 }
+            return data
+        }
     }
 
     private func source(_ cache: String) -> CodexActivitySource {
@@ -90,9 +97,9 @@ struct GrowingRolloutTests {
         #expect(world.check().sessions.first?.apiCalls == 300)
         let line = MadeUp.data([#"{"type":"turn_context","payload":{"model":"gpt-5"}}"#])
         try world.tree.append(Self.plain, line)
-        let before = world.memory.bytesRead
+        let before = world.read.value
         world.check()
-        #expect(world.memory.bytesRead - before == line.count + LineReader.tailBytes)
+        #expect(world.read.value - before == GrowingTree.cost(line.count, after: bytes.count))
     }
 
     @Test("rewritten, replaced, shortened, deleted and put back")
@@ -159,7 +166,7 @@ struct GrowingRolloutTests {
         try tree.create(Self.plain, MadeUp.data(MadeUp.rollout(calls: 5, seed: 1)))
         let source = CodexActivitySource(root: tree.root, cacheDirectory: tree.base.appending(path: "cache"))
         _ = source.scanTranscriptsReadOnly(now: GrowingTree.now)
-        #expect(source.live.paths.isEmpty && source.live.bytesRead == 0)
+        #expect(source.live.paths.isEmpty)
         _ = source.scanTranscripts(now: GrowingTree.now)
         #expect(source.live.paths.count == 1)
     }

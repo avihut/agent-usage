@@ -15,9 +15,10 @@ final class LineReader: Sequence, IteratorProtocol {
     private static let plainChunkSize = 1 << 20
 
     private let maxLineBytes: Int
-    /// The next bytes of a plain file, at most as many as asked; none or nil
-    /// at its end.
-    private var read: ((Int) throws -> Data?)?
+    /// A plain file's bytes from an offset on, at most as many as asked, in
+    /// one read; none or nil at its end.
+    typealias Read = (_ offset: Int, _ count: Int) throws -> Data?
+    private var read: Read?
     private var decoder: ZstdDecoder?
     private(set) var failure: ZstdError?
     /// When set, a cancelled task's read ends at the next chunk with an
@@ -61,16 +62,23 @@ final class LineReader: Sequence, IteratorProtocol {
         if compressed {
             decoder = ZstdDecoder(source: ByteSource(handle: handle), limits: limits)
         } else {
-            // Pooled per read, as in `ByteSource`.
-            read = { count in try autoreleasepool { try handle.read(upToCount: count) } }
+            read = { try Self.plainRead(handle, $0, $1) }
         }
     }
 
-    /// A plain file from the byte after a newline on. `tail` is what stands
-    /// before it, and `read` gives what stands after it.
+    /// Pooled per read, as in `ByteSource`.
+    static func plainRead(_ handle: FileHandle, _ offset: Int, _ count: Int) throws -> Data? {
+        try autoreleasepool {
+            try handle.seek(toOffset: UInt64(offset))
+            return try handle.read(upToCount: count)
+        }
+    }
+
+    /// A plain file from the byte after a newline on. `tail` is what stood
+    /// before it when it was read.
     init(
         goingOnAt offset: Int, after tail: Data, maxLineBytes: Int,
-        read: @escaping (Int) throws -> Data?
+        read: @escaping Read
     ) {
         self.maxLineBytes = maxLineBytes
         self.read = read
@@ -170,13 +178,21 @@ final class LineReader: Sequence, IteratorProtocol {
                 // window and copy it on every block.
                 if let bytes = try decoder?.next() { chunk = bytes } else { finished = true }
             } else if let read {
+                // The bytes before it come along in the same read. An agent
+                // may rewrite its file between two of them, and what follows
+                // would then be another file's: a line lost, or one kept that
+                // is gone, with nothing to show for it later.
                 let data: Data?
                 do {
-                    data = try read(Self.plainChunkSize)
+                    data = try read(end - before.count, before.count + Self.plainChunkSize)
                 } catch {
                     throw .unreadable("read failed")
                 }
-                if let data, !data.isEmpty { chunk = [UInt8](data) } else { finished = true }
+                guard (data ?? Data()).prefix(before.count) == before else {
+                    throw .unreadable("changed while it was read")
+                }
+                chunk = [UInt8]((data ?? Data()).dropFirst(before.count))
+                finished = chunk.isEmpty
             } else {
                 finished = true
             }

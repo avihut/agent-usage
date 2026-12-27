@@ -69,6 +69,13 @@ final class GrowingTree {
     }
 
     var freshCaches = 0
+
+    /// What reading this many new bytes costs: every read after the first
+    /// takes the 4 KB before it along, and the last one finds the end.
+    static func cost(_ bytes: Int, after old: Int = 0) -> Int {
+        let chunks = (bytes + (1 << 20) - 1) >> 20
+        return bytes + LineReader.tailBytes * (chunks + (old > 0 ? 1 : 0))
+    }
 }
 
 extension TranscriptScan {
@@ -86,14 +93,21 @@ struct GrowingTranscripts {
     typealias Memory = LiveFiles<TranscriptScanner.TranscriptFold>
     let tree: GrowingTree
     let memory: Memory
+    private let counted: Box<Int>
 
-    init(memory: Memory = Memory()) throws {
-        self.init(tree: try GrowingTree(), memory: memory)
-    }
-
-    init(tree: GrowingTree, memory: Memory) {
-        self.tree = tree
-        self.memory = memory
+    init(
+        tree: GrowingTree? = nil, budget: Int = Memory.defaultBudget,
+        read: @escaping LiveFile<TranscriptScanner.TranscriptFold>.Read
+            = LineReader.plainRead
+    ) throws {
+        self.tree = try tree ?? GrowingTree()
+        let counted = Box(0)
+        self.counted = counted
+        memory = Memory(budget: budget) { handle, offset, count in
+            let data = try read(handle, offset, count)
+            counted.mutate { $0 += data?.count ?? 0 }
+            return data
+        }
     }
 
     private func scanner(_ cache: String) -> TranscriptScanner {
@@ -123,11 +137,11 @@ struct GrowingTranscripts {
         return with
     }
 
-    /// What one more scan with the memory reads from the disk.
+    /// What the scans with the memory read from the disk meanwhile.
     func bytesRead(_ body: () throws -> Void) rethrows -> Int {
-        let before = memory.bytesRead
+        let before = counted.value
         try body()
-        return memory.bytesRead - before
+        return counted.value - before
     }
 }
 

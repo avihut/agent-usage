@@ -135,18 +135,29 @@ a face is in [ARCHITECTURE.md](ARCHITECTURE.md).
   finds a file rewritten in place, and a line taken out further up, because
   everything after it has moved: an agent may take a line out of its own file.
   NOT NOTICED: an edit further back than those 4 KB that keeps the length to
-  the byte. A change that keeps both size and time never was.
+  the byte, in a file that then grows, and a line taken out before 4 KB of
+  nothing but one line repeated. A change that keeps both size and time never
+  was.
+- WHILE IT IS READ a file can change too, and a state that mixes two versions
+  would stay wrong, where a whole read healed itself at the next scan. So every
+  read takes the 4 KB before it along, in the same read, and compares them.
+  When they differ, appended reading starts over from the first byte, and a
+  whole read counts for nothing. The file's time is kept only when nothing was
+  written during the read. A file that grew during it and then went quiet is
+  read whole once more.
 - A READ THAT GIVES LESS THAN THE FILE SAID IT HOLDS counts for nothing: what
   was known stands, and the next scan reads the file whole.
 - WHO OWNS A CALL is settled as before (below). A live file that gains or loses
   one is finished again from its state, without being read.
 - THE BOUND. A state is let go an hour after the file's last write, when the
-  file is gone, and past 64 MB for all of an account together, most recently
+  file is gone, and past 64 MB between scans for all of an account together, most recently
   written first. That costs one whole read when the file grows after all, as
   does an engine's start. A made-up session of 10,000 calls holds about 3.5 MB.
   Letting go happens during a scan, so with nothing written it can wait for the
-  daily one. A state holds no text the parser didn't already keep during a
-  scan: request ids and shortened prompts.
+  daily one. WHAT TEXT IT HOLDS, in memory only:
+  what the parser keeps (request ids, uuids, folder, branch, titles, shortened
+  prompts), and two pieces as they stand in the file: the 4 KB before the old
+  end and an unfinished last line.
 - A compressed rollout never grows and never has a state. While both names
   exist, the plain one keeps its own.
 - TESTS: `GrowingTranscriptTests` and `GrowingRolloutTests` run every step twice,

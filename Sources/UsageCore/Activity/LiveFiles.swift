@@ -16,12 +16,8 @@ protocol LineFold: Sendable {
 /// A whole read is the same thing begun with nothing: there is one way to
 /// read a file, not two.
 struct LiveFile<Fold: LineFold>: Sendable {
-    typealias Read = @Sendable (FileHandle, Int) throws -> Data?
-
-    /// How a chunk is read. Pooled per read, as in `ByteSource`.
-    static var plainRead: Read {
-        { handle, count in try autoreleasepool { try handle.read(upToCount: count) } }
-    }
+    /// The file, an offset, and how many bytes at most.
+    typealias Read = @Sendable (FileHandle, Int, Int) throws -> Data?
 
     private let empty: Fold
     /// Every line that ended in a newline.
@@ -36,12 +32,10 @@ struct LiveFile<Fold: LineFold>: Sendable {
     private var readEnd = 0
     /// The bytes just before `lineEnd`.
     private var tail = Data()
-    /// The file's time while it held exactly what was read; nil when it had
-    /// grown again before the read was over.
+    /// The file's time while it held exactly what was read; nil when it was
+    /// written to while it was read.
     private var modified: timespec?
     private(set) var written = Date.distantPast
-    /// What the last `update` read from the disk.
-    private(set) var bytesRead = 0
 
     init(empty: Fold) {
         self.empty = empty
@@ -63,32 +57,38 @@ struct LiveFile<Fold: LineFold>: Sendable {
     /// then worth nothing.
     mutating func update(
         from url: URL, maxLineBytes: Int = LineReader.defaultMaxLineBytes,
-        stopsWhenCancelled: Bool = false, read: @escaping Read = plainRead
+        stopsWhenCancelled: Bool = false, read: @escaping Read = LineReader.plainRead
     ) -> Bool {
-        bytesRead = 0
         // Asked of the open file: nothing can take its place after that.
         guard let handle = try? FileHandle(forReadingFrom: url), let found = Status(handle)
         else { return false }
-        let goesOn = identity == found.identity
-        if goesOn, found.size == readEnd, let modified, modified == found.modified { return true }
-        // As long as before but written since is no growth: read it all.
-        if !(goesOn && found.size > readEnd && stillEnds(in: handle, read: read)) {
-            let checked = bytesRead
-            self = LiveFile(empty: empty)
-            bytesRead = checked
+        func goOn() -> Bool {
+            let lines = LineReader(
+                goingOnAt: lineEnd, after: tail, maxLineBytes: maxLineBytes,
+                read: { try read(handle, $0, $1) })
+            lines.stopsWhenCancelled = stopsWhenCancelled
+            return feed(lines, of: handle, found: found)
         }
-        guard (try? handle.seek(toOffset: UInt64(lineEnd))) != nil else { return false }
+        if identity == found.identity {
+            if found.size == readEnd, let modified, modified == found.modified { return true }
+            // As long as before but written since is no growth. And bytes
+            // before the old end that aren't the ones that were read say the
+            // file was rewritten in place, or a line taken out further up:
+            // everything after it has moved.
+            if found.size > readEnd, goOn() { return true }
+        }
+        self = LiveFile(empty: empty)
+        return goOn()
+    }
 
-        let lines = LineReader(
-            goingOnAt: lineEnd, after: tail, maxLineBytes: maxLineBytes,
-            read: { try read(handle, $0) })
-        lines.stopsWhenCancelled = stopsWhenCancelled
+    /// False when the lines ended early or had changed: nothing of this
+    /// state may be used then.
+    private mutating func feed(_ lines: LineReader, of handle: FileHandle, found: Status) -> Bool {
         let decoder = JSONDecoder()
         openLine = nil
         for line in lines {
             if lines.isInOpenLine { openLine = line } else { fold.feed(line, decoder: decoder) }
         }
-        bytesRead += lines.end - lineEnd
         // Less than the file said it holds: cut short, by whoever.
         guard lines.failure == nil, lines.end >= found.size, let left = Status(handle)
         else { return false }
@@ -96,24 +96,10 @@ struct LiveFile<Fold: LineFold>: Sendable {
         lineEnd = lines.lineEnd
         readEnd = lines.end
         tail = lines.tail
-        modified = left.size == readEnd ? left.modified : nil
+        // Its time vouches for the bytes only if nothing was written meanwhile.
+        modified = left.size == readEnd && left.modified == found.modified ? left.modified : nil
         written = left.written
         return true
-    }
-
-    /// Whether the bytes before the last newline are the ones that were read.
-    /// A file rewritten in place, or with a line taken out further up, has
-    /// others there: everything after the change has moved.
-    private mutating func stillEnds(in handle: FileHandle, read: Read) -> Bool {
-        guard (try? handle.seek(toOffset: UInt64(lineEnd - tail.count))) != nil else { return false }
-        var found = Data()
-        while found.count < tail.count {
-            guard let more = try? read(handle, tail.count - found.count), !more.isEmpty
-            else { return false }
-            bytesRead += more.count
-            found.append(more)
-        }
-        return found == tail
     }
 
     private struct Identity: Equatable {
@@ -149,26 +135,21 @@ final class LiveFiles<Fold: LineFold>: Sendable {
     /// A file not written for this long is let go. When it grows after all,
     /// it is read whole once.
     static var span: TimeInterval { 3600 }
-    /// What all of them together may weigh. The rest is read whole.
+    /// What all of them together may weigh between scans. The rest is read
+    /// whole.
     static var defaultBudget: Int { 64 << 20 }
 
-    private struct State {
-        var files: [String: LiveFile<Fold>] = [:]
-        var bytesRead = 0
-    }
-
-    private let state = Mutex(State())
+    private let held = Mutex<[String: LiveFile<Fold>]>([:])
     private let budget: Int
     private let read: LiveFile<Fold>.Read
 
-    init(budget: Int = defaultBudget, read: @escaping LiveFile<Fold>.Read = LiveFile<Fold>.plainRead) {
+    init(budget: Int = defaultBudget, read: @escaping LiveFile<Fold>.Read = LineReader.plainRead) {
         self.budget = budget
         self.read = read
     }
 
-    /// Whose state is held right now, and what was read since the start.
-    var paths: Set<String> { state.withLock { Set($0.files.keys) } }
-    var bytesRead: Int { state.withLock { $0.bytesRead } }
+    /// Whose state is held right now.
+    var paths: Set<String> { held.withLock { Set($0.keys) } }
 
     /// One scan's turn. It takes the files out, so that nothing is copied
     /// when they go on, and `end` puts back what is worth holding. A turn
@@ -177,14 +158,13 @@ final class LiveFiles<Fold: LineFold>: Sendable {
         private let owner: LiveFiles?
         private let since: Date
         private var files: [String: LiveFile<Fold>]
-        private var bytesRead = 0
 
         init(_ owner: LiveFiles?, now: Date) {
             self.owner = owner
             since = now.addingTimeInterval(-LiveFiles.span)
-            files = owner?.state.withLock { state in
-                defer { state.files = [:] }
-                return state.files
+            files = owner?.held.withLock { held in
+                defer { held = [:] }
+                return held
             } ?? [:]
         }
 
@@ -194,8 +174,7 @@ final class LiveFiles<Fold: LineFold>: Sendable {
         ) -> Fold? {
             var file = files.removeValue(forKey: url.path) ?? LiveFile(empty: empty)
             let isRead = file.update(
-                from: url, maxLineBytes: maxLineBytes, read: owner?.read ?? LiveFile<Fold>.plainRead)
-            bytesRead += file.bytesRead
+                from: url, maxLineBytes: maxLineBytes, read: owner?.read ?? LineReader.plainRead)
             guard isRead else { return nil }
             if owner != nil, file.written >= since { files[url.path] = file }
             return file.current
@@ -213,10 +192,7 @@ final class LiveFiles<Fold: LineFold>: Sendable {
                 room -= file.weight
                 kept[path] = file
             }
-            owner.state.withLock { [kept, bytesRead] state in
-                state.files = kept
-                state.bytesRead += bytesRead
-            }
+            owner.held.withLock { [kept] held in held = kept }
         }
     }
 }

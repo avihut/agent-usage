@@ -100,8 +100,10 @@ struct GrowingTranscriptTests {
         #expect(world.check(onlyGrew: true).sessions.first?.apiCalls == 3)
     }
 
-    // MARK: A file that is no longer the one that was read. Each is noticed
-    // by one check alone.
+    // MARK: A file that is no longer the one that was read
+
+    // Each check of `LiveFile.update` has a test that fails without it, but
+    // for the shorter file: the bytes before its old end give it away too.
 
     private static let old = MadeUp.session(calls: 40, seed: 11)
 
@@ -188,12 +190,12 @@ struct GrowingTranscriptTests {
         // first: every call of the old one is now its.
         let copy = MadeUp.data(history + [MadeUp.call("more", at: 99_000, output: 5)])
         try world.tree.create("demo/a.jsonl", copy)
-        #expect(world.bytesRead { world.check(onlyGrew: true) } == copy.count)
+        #expect(world.bytesRead { world.check(onlyGrew: true) } == GrowingTree.cost(copy.count))
         // Restated by the old one, larger: the call goes back.
         let line = MadeUp.data([MadeUp.call("req-7", at: 99_100, output: 900_000)])
         try world.tree.append("demo/b.jsonl", line)
         let read = world.bytesRead { world.check(onlyGrew: true) }
-        #expect(read == line.count + LineReader.tailBytes)
+        #expect(read == GrowingTree.cost(line.count, after: history.count))
     }
 
     @Test("an echo in a subagent's transcript, before and after the parent's own")
@@ -223,21 +225,22 @@ struct GrowingTranscriptTests {
         let world = try GrowingTranscripts()
         let bytes = MadeUp.data(MadeUp.session(calls: 2000, seed: 31))
         try world.tree.create(Self.main, bytes)
-        #expect(world.bytesRead { world.check() } == bytes.count)
+        #expect(world.bytesRead { world.check() } == GrowingTree.cost(bytes.count))
         for index in 0..<3 {
             let line = MadeUp.data([MadeUp.call("n\(index)", at: 2_000_000 + index, output: 5)])
             try world.tree.append(Self.main, line)
-            #expect(world.bytesRead { world.check() } == line.count + LineReader.tailBytes)
+            #expect(world.bytesRead { world.check() } == GrowingTree.cost(line.count, after: bytes.count))
         }
         #expect(world.bytesRead { world.check(onlyGrew: true) } == 0)
     }
 
     @Test("reads that end anywhere, in the middle of a line or of a character")
     func shortReads() throws {
+        // So many new bytes in each read, beside the ones that come along.
         for step in [1, 7, 4095] {
-            let world = try GrowingTranscripts(memory: .init(read: { handle, count in
-                try handle.read(upToCount: min(count, step))
-            }))
+            let world = try GrowingTranscripts(read: { handle, offset, count in
+                try LineReader.plainRead(handle, offset, min(count, LineReader.tailBytes + step))
+            })
             let bytes = MadeUp.data(MadeUp.session(calls: step == 1 ? 12 : 60, seed: 41))
             try world.tree.create(Self.main, bytes.prefix(bytes.count / 2 + 3))
             world.check(onlyGrew: true, "step \(step)")
@@ -246,15 +249,15 @@ struct GrowingTranscriptTests {
         }
     }
 
-    @Test("a read that gives less than the file holds counts for nothing", arguments: [0, 1, 4096, 4200, 9000])
+    @Test("a read that gives less than the file holds counts for nothing", arguments: [0, 1, 4096, 4200, 9000, 13_000])
     func readCutShort(given: Int) throws {
         let left = Box<Int?>(nil)
-        let world = try GrowingTranscripts(memory: .init(read: { handle, count in
-            guard let rest = left.value else { return try handle.read(upToCount: count) }
-            let data = try handle.read(upToCount: min(count, rest)) ?? Data()
+        let world = try GrowingTranscripts(read: { handle, offset, count in
+            guard let rest = left.value else { return try LineReader.plainRead(handle, offset, count) }
+            let data = try LineReader.plainRead(handle, offset, min(count, rest)) ?? Data()
             left.value = rest - data.count
             return data
-        }))
+        })
         try world.tree.create(Self.main, MadeUp.data(Self.old))
         let before = world.check(onlyGrew: true)
         try world.tree.append(Self.main, MadeUp.data(MadeUp.session(calls: 60, seed: 42, name: "later")))
@@ -268,19 +271,19 @@ struct GrowingTranscriptTests {
         world.check(onlyGrew: true)
     }
 
-    @Test("what is written while it is read is not read again, nor lost")
+    @Test("what is written while it is read is not lost, nor counted twice")
     func grewWhileRead() throws {
         let writes = Box<[Data]>([])
         let target = Box<URL?>(nil)
-        let world = try GrowingTranscripts(memory: .init(read: { handle, count in
+        let world = try GrowingTranscripts(read: { handle, offset, count in
             if let url = target.value, !writes.value.isEmpty {
                 let writer = try FileHandle(forWritingTo: url)
                 try writer.seekToEnd()
                 try writer.write(contentsOf: writes.value.removeFirst())
                 try writer.close()
             }
-            return try handle.read(upToCount: count)
-        }))
+            return try LineReader.plainRead(handle, offset, count)
+        })
         try world.tree.create(Self.main, MadeUp.data(Self.old))
         target.value = world.tree.url(Self.main)
         let line = MadeUp.data([MadeUp.call("mid", at: 99_000, output: 70)])
@@ -291,9 +294,7 @@ struct GrowingTranscriptTests {
             calendar: GrowingTree.calendar)
         let during = scanner.scan(now: GrowingTree.now, live: world.memory)
         #expect(writes.value.isEmpty)
-        var last = TranscriptScan(daily: [], timeline: [])
-        #expect(world.bytesRead { last = world.check(onlyGrew: true) } == 0)
-        #expect(last == during)
+        #expect(world.check(onlyGrew: true) == during)
     }
 
     @Test("a file that can't be read keeps what was known, and is read whole after")
@@ -333,7 +334,7 @@ struct GrowingTranscriptTests {
         let world = try GrowingTranscripts()
         try world.tree.create(Self.main, MadeUp.data(Self.old))
         world.check(onlyGrew: true)
-        let next = GrowingTranscripts(tree: world.tree, memory: .init())
+        let next = try GrowingTranscripts(tree: world.tree)
         #expect(next.bytesRead { next.check() } == 0)
         for index in 0..<3 {
             try next.tree.append(Self.main, MadeUp.data([MadeUp.call("n\(index)", at: 99_000 + index, output: 5)]))
@@ -353,7 +354,7 @@ struct GrowingTranscriptTests {
         #expect(world.memory.paths.isEmpty)
 
         let weight = 40_000
-        let small = try GrowingTranscripts(memory: .init(budget: weight))
+        let small = try GrowingTranscripts(budget: weight)
         for index in 0..<5 {
             try small.tree.create("demo/s\(index).jsonl", MadeUp.data(MadeUp.session(calls: 40, seed: UInt64(index))))
             try FileManager.default.setAttributes(
@@ -377,7 +378,7 @@ struct GrowingTranscriptTests {
         let source = ClaudeActivitySource(
             home: ClaudeHome(directory: tree.root), cacheDirectory: tree.base.appending(path: "cache"))
         _ = source.scanTranscriptsReadOnly(now: GrowingTree.now)
-        #expect(source.live.paths.isEmpty && source.live.bytesRead == 0)
+        #expect(source.live.paths.isEmpty)
         _ = source.scanTranscripts(now: GrowingTree.now)
         #expect(source.live.paths.count == 1)
     }
