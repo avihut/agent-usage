@@ -57,6 +57,10 @@ struct EngineHostTests {
 
     // MARK: - Control socket
 
+    private func reply(to command: ControlCommand, at url: URL) async -> ControlReply? {
+        await Task.detached { ControlSocket.send(command, to: url, timeout: replyPatience) }.value
+    }
+
     @Test("commands round-trip over the socket and replies come back")
     func socketRoundTrip() async throws {
         let url = shortTemp("control.sock")
@@ -72,14 +76,10 @@ struct EngineHostTests {
         try socket.start()
         defer { socket.stop() }
 
-        let refresh = await Task.detached {
-            ControlSocket.send(.refresh, to: url)
-        }.value
+        let refresh = await reply(to: .refresh, at: url)
         #expect(refresh == ControlReply(ok: true, message: "gate allowed"))
 
-        let interval = await Task.detached {
-            ControlSocket.send(.setInterval(seconds: 300), to: url)
-        }.value
+        let interval = await reply(to: .setInterval(seconds: 300), at: url)
         #expect(interval == ControlReply(ok: true, message: "interval 300"))
     }
 
@@ -99,17 +99,15 @@ struct EngineHostTests {
         try socket.start()
         defer { socket.stop() }
 
-        let pinned = await Task.detached { ControlSocket.send(.focusProfile(id: "c982130e"), to: url) }.value
+        let pinned = await reply(to: .focusProfile(id: "c982130e"), at: url)
         #expect(pinned == ControlReply(ok: true, message: "focus c982130e"))
-        let cleared = await Task.detached { ControlSocket.send(.focusProfile(id: nil), to: url) }.value
+        let cleared = await reply(to: .focusProfile(id: nil), at: url)
         #expect(cleared == ControlReply(ok: true, message: "focus auto"))
-        let refreshed = await Task.detached { ControlSocket.send(.refreshProfile(id: "default"), to: url) }.value
+        let refreshed = await reply(to: .refreshProfile(id: "default"), at: url)
         #expect(refreshed == ControlReply(ok: true, message: "refresh default"))
-        let toggled = await Task.detached {
-            ControlSocket.send(.setProfileEnabled(id: "x", enabled: false), to: url)
-        }.value
+        let toggled = await reply(to: .setProfileEnabled(id: "x", enabled: false), at: url)
         #expect(toggled == ControlReply(ok: true, message: "x false"))
-        let reloaded = await Task.detached { ControlSocket.send(.profilesChanged, to: url) }.value
+        let reloaded = await reply(to: .profilesChanged, at: url)
         #expect(reloaded == ControlReply(ok: true, message: "reloaded"))
     }
 

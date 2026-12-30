@@ -1000,9 +1000,18 @@ mod tests {
         draw_in(app, 100, 50)
     }
 
+    /// For what must come, on a busy machine too.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
     /// A pane on this digest, drawn once, with an engine that says yes to
-    /// everything and records what it was asked.
-    fn asked(digest: &serde_json::Value, act: impl FnOnce(&mut App)) -> Vec<serde_json::Value> {
+    /// everything and records what it was asked: all of the `count` questions
+    /// that are due, and any that come within half a second after them. One
+    /// that nobody expects can come later on a busy machine, and is missed.
+    fn asked(
+        count: usize,
+        digest: &serde_json::Value,
+        act: impl FnOnce(&mut App),
+    ) -> Vec<serde_json::Value> {
         use std::io::{BufRead, BufReader, Write};
         static PANE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let pane = PANE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1016,7 +1025,8 @@ mod tests {
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
                 told.send(serde_json::from_str(&line).unwrap()).unwrap();
-                stream.write_all(b"{\"ok\":true}\n").unwrap();
+                // Whoever asked may have given up by now. It is asked all the same.
+                let _ = stream.write_all(b"{\"ok\":true}\n");
             }
         });
         let mut app = App::new(
@@ -1028,7 +1038,12 @@ mod tests {
         redraw(&mut app);
         act(&mut app);
         let mut lines = Vec::new();
-        while let Ok(line) = asked.recv_timeout(Duration::from_millis(500)) {
+        // Silence alone is no end: the threads that ask may not have run yet.
+        let wait = |have| match have < count {
+            true => PATIENCE,
+            false => Duration::from_millis(500),
+        };
+        while let Ok(line) = asked.recv_timeout(wait(lines.len())) {
             lines.push(line);
         }
         let _ = std::fs::remove_file(&path);
@@ -1051,7 +1066,7 @@ mod tests {
     fn dismissing_all_asks_for_the_drawn_ones_alone() {
         let (tx, rx) = mpsc::channel();
         // The key is held: once is enough.
-        let sent = asked(&six_resets(), |app| {
+        let sent = asked(3, &six_resets(), |app| {
             for _ in 0..3 {
                 handle_key(app, KeyCode::Char('X'), &tx);
             }
@@ -1063,7 +1078,7 @@ mod tests {
             })
             .collect();
         assert_eq!(sent, expected);
-        let Ok(Echo::Dismissed(said)) = rx.try_recv() else {
+        let Ok(Echo::Dismissed(said)) = rx.recv_timeout(PATIENCE) else {
             panic!("no answer");
         };
         assert_eq!(said, "dismissed 3, 3 still pending");
@@ -1072,7 +1087,7 @@ mod tests {
         let mut digest = notices::tests::codex_in_focus();
         let outage = notices::tests::ongoing_outage("outage|1", "Slow");
         notices::tests::put(&mut digest, "claude", &[outage]);
-        let sent = asked(&digest, |app| {
+        let sent = asked(0, &digest, |app| {
             handle_key(app, KeyCode::Char('X'), &tx);
             assert_eq!(app.notice.as_deref(), Some("can't be dismissed yet"));
         });
@@ -1096,20 +1111,20 @@ mod tests {
         assert!(!is_somebody(&Event::FocusGained));
 
         let mut sent = std::collections::HashSet::new();
-        let lines = asked(&six_resets(), |app| {
+        let lines = asked(1, &six_resets(), |app| {
             mark_seen(app, &mut sent);
             mark_seen(app, &mut sent);
         });
         assert_eq!(lines.len(), 1, "once a run: {lines:?}");
         let ids = lines[0]["markNoticesSeen"]["ids"].as_array().unwrap();
         assert_eq!(ids.len(), 3);
-        assert!(asked(&six_resets(), |_| ()).is_empty());
+        assert!(asked(0, &six_resets(), |_| ()).is_empty());
     }
 
     #[test]
     fn the_cursors_row_is_dismissed_alone() {
         let (tx, _rx) = mpsc::channel();
-        let sent = asked(&six_resets(), |app| {
+        let sent = asked(1, &six_resets(), |app| {
             handle_key(app, KeyCode::Char('n'), &tx);
             redraw(app);
             handle_key(app, KeyCode::Char('x'), &tx);
@@ -1125,7 +1140,7 @@ mod tests {
     fn a_chart_marks_none_as_seen_and_dismisses_none() {
         let (tx, _rx) = mpsc::channel();
         for open in CHARTS {
-            let sent = asked(&six_resets(), |app| {
+            let sent = asked(0, &six_resets(), |app| {
                 // The cursor is on the first row when the chart opens.
                 handle_key(app, KeyCode::Char('n'), &tx);
                 redraw(app);
@@ -1161,7 +1176,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         let first = "resetEnding|default|r0|29680000|24h";
         for open in CHARTS {
-            let sent = asked(&six_resets(), |app| {
+            let sent = asked(1, &six_resets(), |app| {
                 open(app);
                 app.scrub = Some(1);
                 assert!(redraw(app)[0].ends_with("6 notices"));
@@ -1258,7 +1273,7 @@ mod tests {
     fn x_is_ok_wherever_the_pointer_rests() {
         let (tx, _rx) = mpsc::channel();
         for go in ON_A_ROW {
-            let sent = asked(&unshown_beside(2), |app| {
+            let sent = asked(2, &unshown_beside(2), |app| {
                 go(app);
                 let drawn = app.resets_drawn.as_mut().unwrap();
                 let long_ago = std::mem::replace(&mut drawn.since, OffsetDateTime::now_utc());
@@ -1271,7 +1286,7 @@ mod tests {
             assert_eq!(sent, ok_to_saved_resets());
         }
         // After `n` the pane says so too, and only the row's own × takes it.
-        let sent = asked(&unshown_beside(2), |app| {
+        let sent = asked(1, &unshown_beside(2), |app| {
             ON_A_ROW[2](app);
             assert_eq!(app.notice.as_deref(), Some(AT_THE_TOP));
             activate(app, Hit::NoticeDismiss(ROWS[0].into()));
@@ -1287,11 +1302,12 @@ mod tests {
     fn a_second_x_after_the_answer_takes_no_row() {
         let off = serde_json::json!({ "savedResetsOff": { "owner": "a" } });
         for (key, answer) in [('x', ok_to_saved_resets().to_vec()), ('o', vec![off])] {
+            let count = answer.len() + 1;
             for go in ON_A_ROW {
                 let (tx, rx) = mpsc::channel();
-                let sent = asked(&unshown_beside(2), |app| {
+                let sent = asked(count, &unshown_beside(2), |app| {
                     handle_key(app, KeyCode::Char(key), &tx);
-                    rx.recv().unwrap();
+                    rx.recv_timeout(PATIENCE).unwrap();
                     // While it is still there a move changes nothing.
                     go(app);
                     let mut rows = six_resets();
@@ -1329,7 +1345,7 @@ mod tests {
             draw_in(app, width, height);
             handle_key(app, KeyCode::Char('x'), &tx);
         };
-        let sent = asked(&unshown_beside(2), |app| {
+        let sent = asked(1, &unshown_beside(2), |app| {
             let has_one_line = |height: &u16| {
                 let all = draw_in(app, 100, *height).join(" ");
                 app.resets_drawn.is_none()
@@ -1340,7 +1356,7 @@ mod tests {
             on_the_row(app, 100, height);
         });
         assert_eq!(sent, [dismissed(ROWS[0])]);
-        let sent = asked(&unshown_beside(2), |app| {
+        let sent = asked(1, &unshown_beside(2), |app| {
             app.open_meter(0);
             draw_in(app, 160, 40);
             on_the_row(app, 160, 40);
@@ -1359,23 +1375,23 @@ mod tests {
         };
         let digest = unshown_beside(2);
 
-        let sent = asked(&digest, |app| {
+        let sent = asked(2, &digest, |app| {
             on_screen(app);
             handle_key(app, KeyCode::Char('X'), &tx);
         });
         assert_eq!(sent, ROWS.map(dismissed));
-        let Ok(Echo::Dismissed(said)) = rx.try_recv() else {
+        let Ok(Echo::Dismissed(said)) = rx.recv_timeout(PATIENCE) else {
             panic!("no answer");
         };
         assert_eq!(said, "dismissed 2, 1 still pending");
 
-        let sent = asked(&digest, |app| {
+        let sent = asked(1, &digest, |app| {
             mark_seen(app, &mut std::collections::HashSet::new());
         });
         let seen = serde_json::json!({ "markNoticesSeen": { "ids": ROWS } });
         assert_eq!(sent, [seen]);
 
-        let sent = asked(&digest, |app| {
+        let sent = asked(2, &digest, |app| {
             handle_key(app, KeyCode::Char('n'), &tx);
             redraw(app);
             on_screen(app);
@@ -1383,7 +1399,7 @@ mod tests {
         });
         assert_eq!(sent, ok_to_saved_resets());
 
-        let sent = asked(&digest, |app| handle_key(app, KeyCode::Char('x'), &tx));
+        let sent = asked(2, &digest, |app| handle_key(app, KeyCode::Char('x'), &tx));
         assert_eq!(sent, ok_to_saved_resets());
     }
 
@@ -1394,7 +1410,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         for open in CHARTS {
             for (width, height, rows) in [(100, 50, 0), (100, 50, 2), (160, 40, 0), (160, 40, 2)] {
-                let sent = asked(&unshown_beside(rows), |app| {
+                let sent = asked(0, &unshown_beside(rows), |app| {
                     open(app);
                     let chart = app.surface.clone();
                     let top = draw_in(app, width, height)[..2].concat();
@@ -1432,7 +1448,7 @@ mod tests {
                 let mut items = last[..rows as usize].to_vec();
                 items.push(notices::tests::saved_resets_on("a", true));
                 notices::tests::put(&mut digest, "claude", &items);
-                asked(&digest, |app| {
+                asked(0, &digest, |app| {
                     open(app);
                     draw_in(app, width, height);
                     handle_key(app, KeyCode::Char('n'), &tx);

@@ -285,12 +285,6 @@ struct ActivityFollowerTests {
         }
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
-    }
-
     @Test("with a saved scan the transcripts are never scanned, whatever arrives")
     func neverScansForItself() async {
         let source = CountingSource()
@@ -340,8 +334,11 @@ struct ActivityFollowerTests {
             let source = CountingSource()
             if unreadable { source.save(tokens: 1, at: Date().addingTimeInterval(-300), readable: false) }
             let face = Face(source)
+            let begun = Date()
             face.follower.follow(.scanning)
             #expect(await eventually { face.tokens == [-1] })
+            // On a Mac so busy that this took a minute, the next one is due.
+            guard Date() < begun + SavedScanFollower.spacing else { continue }
             face.follower.follow(.scanning)
             face.follower.look()
             #expect(source.ownScans == 1)
@@ -363,13 +360,15 @@ struct ActivityFollowerTests {
             source.save(tokens: 7, at: saved)
             let face = Face(source)
             #expect(face.follower.status == .scanning)
+            let begun = Date()
             face.follower.follow(host)
             #expect(await eventually { face.tokens.count == 2 })
             #expect(face.tokens == [7, -1])
             #expect(face.statuses.first == .cached(asOf: saved))
             #expect(face.statuses.last?.state == .scanned)
             #expect(try #require(face.statuses.last?.asOf) > saved)
-            // The digests after it change nothing.
+            // The digests after it change nothing, for a minute.
+            guard Date() < begun + SavedScanFollower.spacing else { continue }
             face.follower.follow(host)
             face.follower.look()
             #expect(source.reads == 1 && source.ownScans == 1)

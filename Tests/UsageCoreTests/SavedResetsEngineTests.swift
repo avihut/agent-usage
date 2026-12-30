@@ -19,7 +19,10 @@ struct SavedResetsEngineTests {
         /// (user agent, whether it was the request for resets), in order.
         let requests = Box<[(agent: String, resets: Bool)]>([])
         let answer = Box<(Int, Data)>((200, SavedResetsRequestTests.answer([])))
+        /// Before every answer. Short: it stops every suite's requests.
         let delay = Box<TimeInterval>(0)
+        /// Keeps back the answer to the request for resets.
+        let held = Box<HeldAnswer?>(nil)
         let ordinary = Box<Int>(200)
         /// Runs as the token is read.
         let onToken = Box<(@Sendable () -> Void)?>(nil)
@@ -27,6 +30,8 @@ struct SavedResetsEngineTests {
         let now = Box<Date?>(nil)
         private(set) var engine: UsageEngine!
         private(set) var services: ProviderServices!
+        /// Right before and right after the engine began.
+        private(set) var begun = Date.distantPast...Date.distantPast
 
         static let signIn = "u-a@example.com|o"
 
@@ -37,12 +42,13 @@ struct SavedResetsEngineTests {
 
         /// `versions` ran in a terminal here a moment ago.
         init(versions: [String] = ["2.1.99", "2.1.100"]) throws {
-            StubURLProtocol.register(token: token) { [requests, answer, delay, ordinary] request in
+            StubURLProtocol.register(token: token) { [requests, answer, delay, held, ordinary] request in
                 let isResets = request.url?.query()?.contains("cedar_ember") == true
                 requests.mutate {
                     $0.append((request.value(forHTTPHeaderField: "User-Agent") ?? "", isResets))
                 }
                 Thread.sleep(forTimeInterval: delay.value)
+                if isResets { held.value?.wait() }
                 return isResets ? answer.value : (ordinary.value, loadFixture("real-2026-08-07"))
             }
             try signIn("a@example.com")
@@ -84,6 +90,7 @@ struct SavedResetsEngineTests {
                 home: home,
                 credentials: CredentialChain(sources: [WatchedCredentialSource(token: token, onToken: onToken)]),
                 client: stubbedClient())
+            let before = Date()
             services = ProviderServices(
                 provider: provider, bundleID: "com.test.resets", roots: roots, pollsStatus: false)
             let box = published, waits = waits, now = now
@@ -95,6 +102,7 @@ struct SavedResetsEngineTests {
                     box.value = state
                     waits.mutate { $0.append(state.engine.savedResets?.waitCaption) }
                 })
+            begun = before...max(before, Date())
             await beforeScan(engine)
             // The engine asks by itself too, as soon as it has started. While
             // that request is out `follow` returns at once, before its answer.
@@ -106,12 +114,8 @@ struct SavedResetsEngineTests {
 
         /// Until `isDone`, however slow the machine is. The limit is only for
         /// what never comes, and then the test ends here and says what it was.
-        func wait(orFail never: Comment, _ isDone: () -> Bool) async throws {
-            let limit = ContinuousClock.now + .seconds(180)
-            while !isDone() {
-                try #require(ContinuousClock.now < limit, never)
-                try await Task.sleep(for: .milliseconds(20))
-            }
+        func wait(orFail never: Comment, _ isDone: @MainActor () -> Bool) async throws {
+            try #require(await eventually(isDone), never)
         }
 
         /// What follows an ordinary request that went as `state` says.
@@ -119,11 +123,23 @@ struct SavedResetsEngineTests {
             await engine.askForSavedResets(after: state ?? engine.state)
         }
 
+        /// `follow`, with `meanwhile` done before the answer comes.
+        func follow(_ meanwhile: () throws -> Void) async throws {
+            let answer = HeldAnswer()
+            held.value = answer
+            let asking = Task { await follow() }
+            try await wait(orFail: "the request never went out") { answer.isHeld }
+            try meanwhile()
+            answer.letGo()
+            await asking.value
+        }
+
         var resetsAsked: Int { requests.value.filter(\.resets).count }
         var ordinaryAsked: Int { requests.value.count - resetsAsked }
         var status: SavedResetsStatus? { published.value?.engine.savedResets }
 
         func teardown() {
+            held.value?.letGo()
             engine?.shutdown()
             UserDefaults().removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
@@ -257,13 +273,9 @@ struct SavedResetsEngineTests {
         let rig = try Rig()
         defer { rig.teardown() }
         rig.answer.value = (200, SavedResetsRequestTests.answer(one))
-        rig.delay.value = 0.4
         try await rig.start(allowed: nil)
         rig.allow(Rig.signIn)
-        let asking = Task { await rig.follow() }
-        while rig.resetsAsked == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        try rig.signIn("b@example.com")
-        await asking.value
+        try await rig.follow { try rig.signIn("b@example.com") }
         #expect(rig.services.savedResets.answers.isEmpty)
         #expect(rig.services.savedResets.times.values.allSatisfy { $0.pausedUntil == nil })
     }
@@ -273,13 +285,9 @@ struct SavedResetsEngineTests {
         let rig = try Rig()
         defer { rig.teardown() }
         rig.answer.value = (429, Data())
-        rig.delay.value = 0.4
         try await rig.start(allowed: nil)
         rig.allow(Rig.signIn)
-        let asking = Task { await rig.follow() }
-        while rig.resetsAsked == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        try rig.signIn("b@example.com")
-        await asking.value
+        try await rig.follow { try rig.signIn("b@example.com") }
         #expect(rig.services.savedResets.answers.isEmpty)
         #expect(rig.services.savedResets.times.values.first?.pausedUntil != nil)
     }
@@ -305,17 +313,19 @@ struct SavedResetsEngineTests {
         let rig = try Rig()
         defer { rig.teardown() }
         rig.answer.value = (200, SavedResetsRequestTests.answer(one))
-        rig.delay.value = 5
         try await rig.start(allowed: nil)
         rig.allow(Rig.signIn)
+        let answer = HeldAnswer()
+        rig.held.value = answer
         let asking = Task { await rig.follow() }
-        while rig.resetsAsked == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        let begun = ContinuousClock.now
+        try await rig.wait(orFail: "the request never went out") { answer.isHeld }
         rig.allow(nil)
         // On again before the first one is over: that isn't a failure.
         rig.allow(Rig.signIn)
         await asking.value
-        #expect(ContinuousClock.now - begun < .seconds(3))
+        // Over with the answer still to come: taken back, not waited for.
+        #expect(answer.isHeld)
+        answer.letGo()
         let ledger = rig.services.savedResets
         #expect(ledger.answers.isEmpty && ledger.times.count == 1 && rig.status?.stateValue == .waiting)
         await rig.follow()

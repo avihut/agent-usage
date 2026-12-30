@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 import Testing
@@ -109,9 +110,9 @@ struct ControlCommandWireTests {
 
         // Real threads, not tasks: 32 blocking connects on the cooperative
         // pool would queue behind its few threads and never arrive at once.
-        // They are served one by one over the main actor, which other tests
-        // hold for seconds on a busy runner: only a real hang takes a minute.
-        let callers = 32, patience: TimeInterval = 60
+        // Served one by one: the last waits for everybody's turn on the main
+        // actor, which took two minutes on a Mac that was busy.
+        let callers = 32, patience = 3 * replyPatience
         let collected = OSAllocatedUnfairLock(initialState: [(answer: ControlExchange, after: TimeInterval)]())
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let group = DispatchGroup()
@@ -144,18 +145,27 @@ struct ControlCommandWireTests {
             .appending(path: "ccp-\(String(UInt32.random(in: 0..<0xFFFFFF), radix: 36))")
             .appending(path: "control.sock")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let isAnswering = Box(false), hungUp = Box(false)
         let socket = ControlSocket(socketURL: url) { _ in
-            try? await Task.sleep(for: .milliseconds(300))
+            isAnswering.value = true
+            _ = await eventually { hungUp.value }
             return ControlReply(ok: true, message: "late")
         }
         try socket.start()
         defer { socket.stop() }
 
-        let gaveUp = await Task.detached { ControlSocket.send(.status, to: url, timeout: 0.05) }.value
-        #expect(gaveUp == nil)
-        // The host wrote that reply into a closed connection; it still serves.
-        try? await Task.sleep(for: .milliseconds(400))
-        let next = await Task.detached { ControlSocket.send(.status, to: url, timeout: 3) }.value
+        // By hand, to leave when the host is at work on the answer. On the
+        // connection of one that left before it was let in, `SO_NOSIGPIPE`
+        // can't be set any more, and that ends a process that isn't a host.
+        let client = ControlSocketLoadTests.silentClient(url)
+        let line = Array(#"{"status":{}}"#.utf8) + [0x0A]
+        #expect(Darwin.write(client, line, line.count) == line.count)
+        #expect(await eventually { isAnswering.value })
+        close(client)
+        hungUp.value = true
+        // Served one by one, so the host has written the late reply into the
+        // closed connection before this one's turn comes.
+        let next = await Task.detached { ControlSocket.send(.status, to: url, timeout: replyPatience) }.value
         #expect(next == ControlReply(ok: true, message: "late"))
     }
 
@@ -170,12 +180,12 @@ struct ControlCommandWireTests {
         defer { socket.stop() }
 
         let reply = await Task.detached {
-            ControlSocket.sendLine(Data(#"{"bogus":{}}"#.utf8), to: url)
+            ControlSocket.sendLine(Data(#"{"bogus":{}}"#.utf8), to: url, timeout: replyPatience)
         }.value
         #expect(reply == ControlReply(ok: false, message: "unreadable command"))
 
         let known = await Task.detached {
-            ControlSocket.sendLine(Data(#"{"profilesChanged":{}}"#.utf8), to: url)
+            ControlSocket.sendLine(Data(#"{"profilesChanged":{}}"#.utf8), to: url, timeout: replyPatience)
         }.value
         #expect(known == ControlReply(ok: true, message: "handled"))
     }

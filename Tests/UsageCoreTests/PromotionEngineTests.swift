@@ -72,15 +72,6 @@ struct PromotionEngineTests {
         }
     }
 
-    private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(8)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
-    }
-
     /// The capture, its offer moved to run around the real clock.
     private func running(writtenAt: Date = Date()) throws -> Data {
         try PromotionTests.record(writtenAt: writtenAt) { flags in

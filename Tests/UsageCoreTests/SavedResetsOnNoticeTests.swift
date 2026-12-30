@@ -140,12 +140,6 @@ struct SavedResetsOnNoticeTests {
         return asked
     }
 
-    private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date() + 10
-        while Date() < deadline, !condition() { try? await Task.sleep(for: .milliseconds(25)) }
-        return condition()
-    }
-
     @Test("no request before it was shown, whatever else a face says; then ten minutes; then one; then off")
     func throughAHost() async throws {
         let fixture = try MeteringHostTests.Fixture()

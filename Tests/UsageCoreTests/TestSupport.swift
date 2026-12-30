@@ -25,6 +25,58 @@ final class Box<T>: @unchecked Sendable {
     }
 }
 
+/// Until `condition` holds, however slow the machine is: true as soon as it
+/// does. Some two thousand tests start at once, and every step an engine takes
+/// off the main actor waits its turn among them, on CI for more than a minute.
+/// So the limit is only for what never comes, and proves nothing: what an
+/// engine does by itself meanwhile, like the scan a minute after a write or the
+/// poll after three, is for the test to rule out.
+@MainActor
+func eventually(_ condition: @MainActor () async -> Bool) async -> Bool {
+    let end = ContinuousClock.now + .seconds(aWaitRanOut ? 20 : 180)
+    while ContinuousClock.now < end {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    if await condition() { return true }
+    aWaitRanOut = true
+    return false
+}
+
+/// The run has failed by then. With an engine that does nothing at all, the
+/// whole limit for each test in turn would take a suite an hour.
+@MainActor private var aWaitRanOut = false
+
+/// How long a client waits for a reply that must come. It crosses the main
+/// actor, which other tests hold for seconds on a busy machine: only a real
+/// hang takes this long.
+let replyPatience: TimeInterval = 180
+
+/// An answer the stand-in for the network keeps back until the test lets it
+/// go, so that a request is out for as long as the test needs.
+///
+/// All stubbed requests of the process share one thread. Holding one stops
+/// every other suite's, and so does a sleep in a handler: let it go soon.
+final class HeldAnswer: Sendable {
+    private let held = Box(false)
+    private let gate = DispatchSemaphore(value: 0)
+
+    /// For the handler. The limit is for a test that waits for the end of a
+    /// request nobody took back, and shorter than the one of the tests whose
+    /// requests wait behind it.
+    func wait() {
+        held.value = true
+        // Signalled again: once open it stays open.
+        if gate.wait(timeout: .now() + 120) == .success { gate.signal() }
+        held.value = false
+    }
+
+    /// The request is out, and its answer isn't.
+    var isHeld: Bool { held.value }
+
+    func letGo() { gate.signal() }
+}
+
 /// URLProtocol stub that routes by bearer token, so concurrently running
 /// suites never trample each other's handlers: every test registers its own
 /// unique token and only sees its own requests.
@@ -77,6 +129,8 @@ func uniqueToken() -> String {
 func stubbedClient() -> UsageClient {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [StubURLProtocol.self]
+    // Not the usual minute: a request may wait behind a held one.
+    config.timeoutIntervalForRequest = replyPatience
     return UsageClient(session: URLSession(configuration: config))
 }
 

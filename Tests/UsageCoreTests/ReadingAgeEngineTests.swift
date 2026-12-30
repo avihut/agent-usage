@@ -8,17 +8,6 @@ import Testing
 @Suite("Reading age — engine", .serialized)
 @MainActor
 struct ReadingAgeEngineTests {
-    private func eventually(
-        _ timeout: TimeInterval = 20, _ condition: @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
-    }
-
     /// One rollout holding one rate-limit reading, `age` old: session 30%,
     /// weekly 75% resetting in 47 h.
     private func rollout(in sessions: URL, age: TimeInterval) throws {
@@ -97,9 +86,10 @@ struct ReadingAgeEngineTests {
     func fresh() async throws {
         let rig = try engine(readingAge: 60)
         defer { rig.teardown() }
-        #expect(await eventually { !rig.engine.predictions.isEmpty })
+        // The engine's own word that every forecast it owed has landed.
+        #expect(await eventually { rig.engine.startupSettled })
         #expect(rig.engine.predictions["Weekly"]?.exhaustsAt != nil)
-        #expect(await eventually { rig.published.value?.meters.contains { $0.forecast != nil } == true })
+        #expect(rig.published.value?.meters.contains { $0.forecast != nil } == true)
         #expect(rig.published.value?.engine.asOf == nil)
     }
 
