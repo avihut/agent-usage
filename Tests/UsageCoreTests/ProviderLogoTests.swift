@@ -108,13 +108,14 @@ struct ProviderLogoTests {
         #expect(!shelf.readsBar(Self.withBar, of: "a"))
         try shelf.put(Shelf.square, "white.svg", of: "a")
         #expect(shelf.readsBar(Self.withBar, of: "a"))
+        // A logo that names no files for the bar keeps the character there, with
+        // its files for the windows in place.
+        #expect(shelf.reads(Self.single, of: "a") && !shelf.readsBar(Self.single, of: "a"))
         try shelf.remove("a/black.svg")
         #expect(!shelf.readsBar(Self.withBar, of: "a") && shelf.reads(Self.withBar, of: "a"))
         try shelf.put(Shelf.square, "black.svg", of: "a")
         try shelf.remove("a/logo.svg")
         #expect(shelf.readsBar(Self.withBar, of: "a") && !shelf.reads(Self.withBar, of: "a"))
-        // A logo that names no files for the bar keeps the character there.
-        #expect(!shelf.readsBar(Self.single, of: "a"))
     }
 
     @Test("no folder, a missing, empty or broken file, or one macOS wouldn't draw right: no logo", arguments: [
