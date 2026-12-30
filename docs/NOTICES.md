@@ -31,7 +31,8 @@ alert.
   footer dot and a popover row, never a badge.
 - Surfaces: footer dot + hover-pinned popover (`ServiceStatusViews.swift`),
   the provider glyph on an incident-colored capsule
-  (`StatusItemRenderer.glyphBadge`), a panel banner above the meters, the
+  (`StatusItemRenderer.glyphBadge`; a vendor's logo keeps its look and gets a
+  round "!" beside it), a panel banner above the meters, the
   same banner atop the menu-bar hover popover, and the TUI's four-rung
   ladder (`ui.rs status_rungs`: footer cell → footer text → banner row →
   banner + message; `layout.rs plan_with_status` yields the banner rather
@@ -97,7 +98,8 @@ alert.
   TUI can't disagree): a pending notice with no surface of its own lights
   a white 6pt dot at the glyph's top-right (`StatusItemRenderer` `.indicator`
   run — zero width, knocked out of the glyph/capsule by a clear ring, no
-  count: the panel counts). An ACTIVE OUTAGE already owns the glyph capsule
+  count: the panel counts; beside a logo it has its own width, because nothing
+  is cut out of one). An ACTIVE OUTAGE already owns the glyph capsule
   (`ownsMenuBarSurface`), so alone it lights nothing; outage + anything else
   pending shows both. The TUI header carries the same dot after the glyph,
   the strip and `--status` line spend one cell on it (`●N`).

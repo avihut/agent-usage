@@ -7,15 +7,43 @@ import Foundation
 /// and so does one whose files can't be used, so taking a logo out is only
 /// deleting its folder and its `logo` line.
 public struct ProviderLogo: Sendable, Equatable {
-    /// One file for a light ground and one for a dark one; the same name
-    /// twice where one file serves both.
-    public struct Files: Sendable, Equatable {
-        public let light: String
-        public let dark: String
+    /// One of a thing for a light ground and one for a dark one, and never
+    /// only half of it: a logo on one ground and a character on the other
+    /// would read as two agents.
+    public struct Pair<Value> {
+        public let light: Value
+        public let dark: Value
 
-        public init(light: String, dark: String) {
+        public init(light: Value, dark: Value) {
             self.light = light
             self.dark = dark
+        }
+
+        /// The one for this ground.
+        public func on(dark isDark: Bool) -> Value { isDark ? dark : light }
+
+        /// Both turned into something else, or nil if either can't be.
+        public func whole<Other>(_ turn: (Value) -> Other?) -> Pair<Other>? {
+            guard let light = turn(light), let dark = turn(dark) else { return nil }
+            return Pair<Other>(light: light, dark: dark)
+        }
+    }
+
+    /// File names; the same one twice where one file serves both grounds.
+    public typealias Files = Pair<String>
+
+    /// What the menu bar item draws: the vendor's one-colour files, because an
+    /// item can't recolour a logo for the bar as it does its own ink.
+    public struct MenuBar: Sendable, Equatable {
+        /// `light` for a bright bar, `dark` for a dark one.
+        public let files: Files
+        /// The square it is drawn in, in points: vendors leave different
+        /// margins in their files.
+        public let side: Double
+
+        public init(files: Files, side: Double) {
+            self.files = files
+            self.side = side
         }
     }
 
@@ -24,21 +52,21 @@ public struct ProviderLogo: Sendable, Equatable {
 
     /// What the panel and the windows draw.
     public let windows: Files
+    /// What the menu bar item draws. Nil keeps the character there; the bar and
+    /// the windows are decided apart.
+    public let menuBar: MenuBar?
 
-    public init(windows: Files) {
+    public init(windows: Files, menuBar: MenuBar? = nil) {
         self.windows = windows
+        self.menuBar = menuBar
     }
 
-    /// Both files' bytes, or nil: a logo in light windows and a character in
-    /// dark ones would read as two agents.
-    public static func read(
-        _ files: Files, of providerID: String, in root: URL
-    ) -> (light: Data, dark: Data)? {
-        let folder = root.appending(path: providerID)
-        guard let light = try? Data(contentsOf: folder.appending(path: files.light)), isUsable(light),
-              let dark = try? Data(contentsOf: folder.appending(path: files.dark)), isUsable(dark)
-        else { return nil }
-        return (light, dark)
+    /// Both files' bytes, or nil if either isn't there or can't be used.
+    public static func read(_ files: Files, of providerID: String, in root: URL) -> Pair<Data>? {
+        files.whole { name in
+            let data = try? Data(contentsOf: root.appending(path: providerID).appending(path: name))
+            return data.flatMap { isUsable($0) ? $0 : nil }
+        }
     }
 
     /// What macOS leaves out of an SVG or draws differently, without a word
@@ -56,3 +84,6 @@ public struct ProviderLogo: Sendable, Equatable {
             && text.range(of: misdrawn, options: [.regularExpression, .caseInsensitive]) == nil
     }
 }
+
+extension ProviderLogo.Pair: Equatable where Value: Equatable {}
+extension ProviderLogo.Pair: Sendable where Value: Sendable {}

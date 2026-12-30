@@ -27,7 +27,8 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   store (`readingAsOf`, so the bar never trails the panel by an engine's
   idle hour), and an old cell sheds what only a forecast says
   (`MenuBarSegment.withoutForecast` — a client can be reading an older
-  daemon). An all-old harness greys its mark as an all-stale one does.
+  daemon). An all-old harness greys its mark as an all-stale one does (a
+  character; a logo is never greyed).
   `StatusItemRenderer.Cell.old` keeps one thing alive on an old cell: a
   SPENT window's countdown to its reset (core's `menuBarCountdowns(…,
   cached:old:)`) — a locked-out account writes no new reading, so its
@@ -85,6 +86,35 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   to focus itself, so SwiftUI tap targets needed two clicks (NSControl
   pickers mask this via `acceptsFirstMouse`). `makeKey()` right after
   `popover.show` fixes it; keep it if the show path ever moves.
+
+## A logo in the menu bar
+
+- NOTHING IS DONE TO A VENDOR'S LOGO (2026-12-30, user-approved drawing;
+  [HARNESSES.md](HARNESSES.md#logos)): `Model.Group.logo` replaces the mark's
+  runs with `.logo` (`StatusItemRenderer+Logo.swift`), drawn from the file for
+  the item's ground, without a tint, a grey, the dark bar's halo or a colour
+  behind it. What the character says by changing stands BESIDE it, left to
+  right: an outage as a round "!" in the capsule's colour (`.outage`), the
+  pending-notice dot (`.news`, never knocked out of the logo).
+- NO NUMBER TO GO BY MUST SHOW WITHOUT THE GREY MARK. Old numbers grey the
+  letters, digits and shapes after the logo, never the logo. Where a form left
+  it to the mark, the meters say it themselves (`metersRuns`, `besideLogo`, in
+  the form picker's tiles too): the Dot form draws a short dash (`.dash`) for
+  the ring, whether the reading is old or there is none; Rings and Bars draw
+  the digits' "–" where they would draw nothing, and Rings also for an old
+  reading at 0%, which would be only a paler track. An account that can't be
+  used stays red if it was ever read. Beside a character all of these draw as
+  they always did.
+- Each of these has a width in `runWidth`, unlike `.indicator`, and carries
+  its harness (the dash its cell), so hover, click and the panel's anchor need
+  nothing of their own. An outage makes that agent 14.5 points wider, the
+  dot 7.
+- The files are read and decoded once per launch (`HarnessLogos`); a redraw
+  only draws. `Logo` compares by those pictures' identity, so the
+  identical-model skip still works: never build one per render.
+- No provider without a pair takes any of this: `glyphRuns` draws its
+  character as before, byte for byte. `--snapshot` pins both beside each
+  other, with an invented sign (`statusitem-logo*.png`).
 
 ## Menu bar form, per account
 

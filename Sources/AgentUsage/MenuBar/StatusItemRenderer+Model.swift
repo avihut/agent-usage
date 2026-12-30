@@ -14,7 +14,8 @@ import UsageCore
 ///
 /// Everything here is `Equatable` over VALUES — no `NSColor` — because the
 /// controller skips a redraw when the model compares equal to what it drew,
-/// and a freshly-built dynamic color never compares equal.
+/// and a freshly-built dynamic color never compares equal. A `Logo` holds
+/// pictures, which compare by identity: they are loaded once per launch.
 extension StatusItemRenderer {
     struct Model: Equatable {
         /// One HARNESS's block (0.101.0): its own mark, its own accent, its
@@ -29,6 +30,8 @@ extension StatusItemRenderer {
             /// `NSColor`: the controller skips a redraw when two models
             /// compare equal, and a freshly-built dynamic color never does.
             var accent: UsageCore.RGBColor = HarnessStyle.bundled.accent
+            /// The vendor's own logo, which stands where the mark would.
+            var logo: Logo?
             /// THIS vendor's health, when an incident is running: its glyph
             /// rides a capsule in this color instead of standing alone. Nil
             /// whenever the service is fine, unknown, or under maintenance —
@@ -43,12 +46,12 @@ extension StatusItemRenderer {
             var indicator = false
             let cells: [Cell]
 
-            /// Every cell stale, or none at all: the mark greys too.
+            /// Every cell stale, or none at all: the mark greys too (a logo never).
             var stale: Bool { cells.allSatisfy(\.stale) }
 
             func replacingCells(_ cells: [Cell]) -> Group {
                 Group(
-                    harnessID: harnessID, glyph: glyph, accent: accent, incident: incident,
+                    harnessID: harnessID, glyph: glyph, accent: accent, logo: logo, incident: incident,
                     indicator: indicator, cells: cells)
             }
 
@@ -57,7 +60,7 @@ extension StatusItemRenderer {
             /// as several outages.
             var quieted: Group {
                 Group(
-                    harnessID: harnessID, glyph: glyph, accent: accent, incident: nil,
+                    harnessID: harnessID, glyph: glyph, accent: accent, logo: logo, incident: nil,
                     indicator: false, cells: cells)
             }
         }
@@ -90,7 +93,7 @@ extension StatusItemRenderer {
         /// The one-harness shape — every caller that meters one vendor builds
         /// this, and it composes exactly what it always did.
         init(
-            glyph: String, accent: UsageCore.RGBColor = HarnessStyle.bundled.accent,
+            glyph: String, accent: UsageCore.RGBColor = HarnessStyle.bundled.accent, logo: Logo? = nil,
             incident: ServiceStatusCard.Indicator? = nil, indicator: Bool = false,
             cells: [Cell], expandsFocus: Bool = true, now: Date = Model.minute(Date()),
             ghosts: Bool = false,
@@ -98,7 +101,7 @@ extension StatusItemRenderer {
         ) {
             self.init(
                 groups: [Group(
-                    harnessID: harnessID, glyph: glyph, accent: accent, incident: incident,
+                    harnessID: harnessID, glyph: glyph, accent: accent, logo: logo, incident: incident,
                     indicator: indicator, cells: cells)],
                 expandsFocus: expandsFocus, now: now, ghosts: ghosts)
         }
@@ -113,14 +116,14 @@ extension StatusItemRenderer {
         /// their one account and draws as such.
         init(
             segments: [MenuBarSegment]?, stale: Bool, glyph: String,
-            accent: UsageCore.RGBColor = HarnessStyle.bundled.accent,
+            accent: UsageCore.RGBColor = HarnessStyle.bundled.accent, logo: Logo? = nil,
             incident: ServiceStatusCard.Indicator? = nil, indicator: Bool = false,
             form: MenuBarForm = .standard, expandsFocus: Bool = true,
             elements: [MenuBarElement] = MenuBarLayout.standard, now: Date = Model.minute(Date()),
             old: Bool = false
         ) {
             self.init(
-                glyph: glyph, accent: accent, incident: incident, indicator: indicator,
+                glyph: glyph, accent: accent, logo: logo, incident: incident, indicator: indicator,
                 cells: [Cell(
                     profileID: Profile.defaultID, monogram: "", segments: segments, stale: stale,
                     focused: true, form: form, elements: elements, old: old)],
@@ -132,6 +135,7 @@ extension StatusItemRenderer {
         // for the groups to land.
         var glyph: String { groups.first?.glyph ?? "" }
         var accent: UsageCore.RGBColor { groups.first?.accent ?? HarnessStyle.bundled.accent }
+        var logo: Logo? { groups.first?.logo }
         var incident: ServiceStatusCard.Indicator? { groups.first?.incident }
         var indicator: Bool { groups.first?.indicator ?? false }
         /// Every harness's cells in bar order.
@@ -148,7 +152,7 @@ extension StatusItemRenderer {
 
     static func model(
         for state: DisplayState, predictions: [String: UsagePrediction] = [:],
-        glyph: String = "✳︎", accent: UsageCore.RGBColor = HarnessStyle.bundled.accent,
+        glyph: String = "✳︎", accent: UsageCore.RGBColor = HarnessStyle.bundled.accent, logo: Logo? = nil,
         serviceStatus: ServiceStatusCard? = nil,
         notices: NoticesCard? = nil, form: MenuBarForm = .standard, expandsFocus: Bool = true,
         elements: [MenuBarElement] = MenuBarLayout.standard, now: Date = Date()
@@ -159,8 +163,8 @@ extension StatusItemRenderer {
         let indicator = notices?.indicator ?? false
         guard let snapshot = state.snapshot else {
             return Model(
-                segments: nil, stale: true, glyph: glyph, accent: accent, incident: alarming,
-                indicator: indicator, form: form, expandsFocus: expandsFocus,
+                segments: nil, stale: true, glyph: glyph, accent: accent, logo: logo,
+                incident: alarming, indicator: indicator, form: form, expandsFocus: expandsFocus,
                 elements: elements, now: now)
         }
         // An account that can't be used (`UsageError.blocksAccount`) draws
@@ -168,7 +172,7 @@ extension StatusItemRenderer {
         if state.error?.blocksAccount == true {
             return Model(
                 segments: UsageFormatting.menuBarSegments(from: snapshot.meters).map(\.blocked),
-                stale: false, glyph: glyph, accent: accent, incident: alarming,
+                stale: false, glyph: glyph, accent: accent, logo: logo, incident: alarming,
                 indicator: indicator, form: form, expandsFocus: expandsFocus,
                 elements: elements, now: now)
         }
@@ -181,6 +185,7 @@ extension StatusItemRenderer {
             stale: state.isStale || old,
             glyph: glyph,
             accent: accent,
+            logo: logo,
             incident: alarming,
             indicator: indicator,
             form: form,

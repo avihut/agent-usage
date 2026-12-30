@@ -33,6 +33,10 @@ import UsageCore
 /// invariance guard: a lone expanded cell composes exactly today's runs,
 /// so a single-account bar is byte-identical to the pre-0.96 one
 /// (`--snapshot`'s statusitem-*.png, `cmp`-ed across the change).
+///
+/// A harness whose vendor's LOGO the app carries draws that in the glyph's
+/// place, and says beside it what the glyph says by changing
+/// (`StatusItemRenderer+Logo.swift`).
 enum StatusItemRenderer {
     /// One account's cell.
     struct Cell: Equatable {
@@ -196,6 +200,13 @@ enum StatusItemRenderer {
         case rings(outer: BarSlot?, inner: BarSlot?, stale: Bool)
         /// A 7pt sentinel painted by an account's worst risk.
         case sentinel(NSColor, filled: Bool)
+        /// A vendor's logo, and what stands beside it because nothing may be
+        /// done to it (`StatusItemRenderer+Logo.swift`): an outage's "!", the
+        /// pending-notice dot, and the dash of an old reading in the Dot form.
+        case logo(Logo)
+        case outage(NSColor)
+        case news
+        case dash
         /// The preview's placeholder for an element with nothing to say
         /// right now: a dashed capsule of the badge's geometry, dim label.
         case ghost(String)
@@ -231,7 +242,7 @@ enum StatusItemRenderer {
     /// Incident fills, a step deeper than the ramp's colors for the same
     /// reason `badgeRed` is: white sits on these at real contrast, where
     /// white on a bright system yellow would be unreadable.
-    private static func incidentFill(_ indicator: ServiceStatusCard.Indicator) -> NSColor {
+    static func incidentFill(_ indicator: ServiceStatusCard.Indicator) -> NSColor {
         switch indicator {
         case .critical: NSColor(srgbRed: 0.85, green: 0.16, blue: 0.14, alpha: 1)
         case .major: NSColor(srgbRed: 0.90, green: 0.49, blue: 0.05, alpha: 1)
@@ -392,6 +403,15 @@ enum StatusItemRenderer {
                 drawRings(outer: outer, inner: inner, stale: stale, x: x, height: height)
             case .sentinel(let color, let filled):
                 drawSentinel(color, filled: filled, x: x, height: height)
+            case .logo(let logo):
+                logo.pictures.on(dark: ground == .dark).drawWhole(in: NSRect(
+                    x: x, y: (height - logo.side) / 2, width: logo.side, height: logo.side))
+            case .outage(let fill):
+                drawOutage(fill, x: x, height: height)
+            case .news:
+                drawNews(x: x, height: height)
+            case .dash:
+                drawDash(x: x, height: height)
             case .ghost(let string):
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: badgeFont, .foregroundColor: dim,
@@ -459,7 +479,8 @@ enum StatusItemRenderer {
             return runs
         }
         runs.append(contentsOf: elementRuns(
-            cell, harness: group.harnessID, expanded: true, now: model.now, ghosts: model.ghosts))
+            cell, harness: group.harnessID, expanded: true, besideLogo: group.logo != nil,
+            now: model.now, ghosts: model.ghosts))
         return runs
     }
 
@@ -469,7 +490,10 @@ enum StatusItemRenderer {
     /// it: a stale usage number says nothing about the service's health.
     /// The dot rides the glyph (or its capsule) — declared right after the
     /// run it hugs, before any spacer, so it never adds width.
+    ///
+    /// All of that is the CHARACTER's; a harness with a logo draws that instead.
     static func glyphRuns(_ group: Model.Group, stale: Bool, heading: Bool = false) -> [Tagged] {
+        if let logo = group.logo { return logoRuns(logo, of: group) }
         var runs: [Tagged] = [Tagged(
             run: group.incident.map { .glyphBadge(group.glyph, incidentFill($0)) }
                 ?? markRun(
@@ -540,7 +564,7 @@ enum StatusItemRenderer {
             return (height + badgeHeight) / 2
         case .ghost:
             return (height + badgeHeight) / 2
-        case .dot, .indicator, .gap, .bars, .rings, .sentinel:
+        case .dot, .indicator, .gap, .bars, .rings, .sentinel, .logo, .outage, .news, .dash:
             return height
         }
     }
@@ -565,8 +589,14 @@ enum StatusItemRenderer {
             return barWidth
         case .rings:
             return ringWidth
-        case .sentinel:
+        case .sentinel, .dash:
             return sentinelWidth
+        case .logo(let logo):
+            return logo.side
+        case .outage:
+            return outageDiameter
+        case .news:
+            return indicatorDiameter
         }
     }
 }

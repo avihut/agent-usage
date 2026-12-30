@@ -28,16 +28,24 @@ struct ProviderLogoTests {
         func reads(_ logo: ProviderLogo, of provider: String) -> Bool {
             ProviderLogo.read(logo.windows, of: provider, in: root) != nil
         }
+
+        func readsBar(_ logo: ProviderLogo, of provider: String) -> Bool {
+            logo.menuBar.map { ProviderLogo.read($0.files, of: provider, in: root) != nil } ?? false
+        }
     }
 
     private static let pair = ProviderLogo(windows: .init(light: "on-light.svg", dark: "on-dark.svg"))
+    private static let withBar = ProviderLogo(
+        windows: .init(light: "logo.svg", dark: "logo.svg"),
+        menuBar: .init(files: .init(light: "black.svg", dark: "white.svg"), side: 14))
     private static let single = ProviderLogo(windows: .init(light: "logo.svg", dark: "logo.svg"))
 
     /// What `Support/Logos` and the providers say about each other that isn't
     /// so: declared without a usable file, or a file nobody declares.
     static func mismatches(_ declared: [String: ProviderLogo], in root: URL) -> [String] {
         let names = Set(declared.flatMap { id, logo in
-            [logo.windows.light, logo.windows.dark].map { "\(id)/\($0)" }
+            [logo.windows, logo.menuBar?.files].compactMap { $0 }
+                .flatMap { [$0.light, $0.dark] }.map { "\(id)/\($0)" }
         })
         // As the scripts copy them: real files only, no link and nothing it
         // leads to. Files beside the folders are about all logos, not one of
@@ -67,6 +75,47 @@ struct ProviderLogoTests {
         #expect(read.light == Data(Shelf.square.utf8) && read.dark == Data((Shelf.square + "\n").utf8))
         try shelf.put(Shelf.square, "logo.svg", of: "b")
         #expect(shelf.reads(Self.single, of: "b"))
+    }
+
+    @Test("a dark ground gets the dark file, a light one the light file")
+    func ground() throws {
+        let shelf = Shelf()
+        try shelf.put(Shelf.square, "black.svg", of: "a")
+        try shelf.put(Shelf.square + "\n", "white.svg", of: "a")
+        let bar = try #require(Self.withBar.menuBar)
+        #expect(bar.files.on(dark: true) == "white.svg" && bar.files.on(dark: false) == "black.svg")
+        let read = try #require(ProviderLogo.read(bar.files, of: "a", in: shelf.root))
+        #expect(read.on(dark: false) == Data(Shelf.square.utf8))
+        #expect(read.on(dark: true) == Data((Shelf.square + "\n").utf8))
+    }
+
+    @Test("a pair is turned whole or not at all, whichever half fails")
+    func pairWhole() {
+        let numbers = ProviderLogo.Pair(light: "1", dark: "2")
+        #expect(numbers.whole { Int($0) } == ProviderLogo.Pair(light: 1, dark: 2))
+        #expect(ProviderLogo.Pair(light: "1", dark: "two").whole { Int($0) } == nil)
+        #expect(ProviderLogo.Pair(light: "one", dark: "2").whole { Int($0) } == nil)
+    }
+
+    @Test("the menu bar and the windows are decided apart, and half a pair is no logo")
+    func barApart() throws {
+        let shelf = Shelf()
+        try shelf.put(Shelf.square, "logo.svg", of: "a")
+        #expect(shelf.reads(Self.withBar, of: "a") && !shelf.readsBar(Self.withBar, of: "a"))
+        try shelf.put(Shelf.square, "black.svg", of: "a")
+        #expect(!shelf.readsBar(Self.withBar, of: "a"))
+        try shelf.put("not a picture", "white.svg", of: "a")
+        #expect(!shelf.readsBar(Self.withBar, of: "a"))
+        try shelf.put(Shelf.square, "white.svg", of: "a")
+        #expect(shelf.readsBar(Self.withBar, of: "a"))
+        // A logo that names no files for the bar keeps the character there, with
+        // its files for the windows in place.
+        #expect(shelf.reads(Self.single, of: "a") && !shelf.readsBar(Self.single, of: "a"))
+        try shelf.remove("a/black.svg")
+        #expect(!shelf.readsBar(Self.withBar, of: "a") && shelf.reads(Self.withBar, of: "a"))
+        try shelf.put(Shelf.square, "black.svg", of: "a")
+        try shelf.remove("a/logo.svg")
+        #expect(shelf.readsBar(Self.withBar, of: "a") && !shelf.reads(Self.withBar, of: "a"))
     }
 
     @Test("no folder, a missing, empty or broken file, or one macOS wouldn't draw right: no logo", arguments: [
@@ -106,6 +155,8 @@ struct ProviderLogoTests {
         var declared: [String: ProviderLogo] = [:]
         for provider in HarnessResolution.standardProviders() { declared[provider.id] = provider.logo }
         #expect(Self.mismatches(declared, in: root) == [])
+        // The menu bar item is 22 points high: a larger logo would be cut.
+        #expect(declared.values.compactMap(\.menuBar?.side).allSatisfy { (8...22).contains($0) })
     }
 
     @Test("taking one logo out: its folder and its line, and the others stay")
@@ -139,6 +190,20 @@ struct ProviderLogoTests {
             withDestinationURL: shelf.root.appending(path: "elsewhere/logo.svg"))
         #expect(Self.mismatches(["b": Self.single], in: shelf.root)
             == ["declared, no file: b/logo.svg", "a file nobody declares: elsewhere/logo.svg"])
+    }
+
+    @Test("taking a logo out of the bar alone: its files and its line, and the windows keep theirs")
+    func takingOutOfTheBar() throws {
+        let shelf = Shelf()
+        for name in ["logo.svg", "black.svg", "white.svg"] { try shelf.put(Shelf.square, name, of: "a") }
+        #expect(Self.mismatches(["a": Self.withBar], in: shelf.root) == [])
+        #expect(Self.mismatches(["a": Self.single], in: shelf.root)
+            == ["a file nobody declares: a/black.svg", "a file nobody declares: a/white.svg"])
+        try shelf.remove("a/white.svg")
+        #expect(Self.mismatches(["a": Self.withBar], in: shelf.root) == ["declared, no file: a/white.svg"])
+        try shelf.remove("a/black.svg")
+        #expect(Self.mismatches(["a": Self.single], in: shelf.root) == [])
+        #expect(shelf.reads(Self.single, of: "a"))
     }
 
     @Test("the character stays with every provider, logo or not")

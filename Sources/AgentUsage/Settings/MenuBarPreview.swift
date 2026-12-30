@@ -571,6 +571,8 @@ struct MenuBarFormPicker: View {
     let cell: StatusItemRenderer.Cell
     let selection: MenuBarForm?
     let onSelect: (MenuBarForm) -> Void
+    /// The bar draws this account beside a logo.
+    var besideLogo = false
     var style: HarnessStyle = .bundled
 
     var body: some View {
@@ -580,7 +582,7 @@ struct MenuBarFormPicker: View {
             ForEach(MenuBarForm.allCases) { form in
                 FormTile(
                     cell: cell, form: form, selected: form == selection,
-                    onSelect: { onSelect(form) }, style: style)
+                    onSelect: { onSelect(form) }, besideLogo: besideLogo, style: style)
                     .fixedSize()
             }
         }
@@ -592,6 +594,7 @@ private struct FormTile: View {
     let form: MenuBarForm
     let selected: Bool
     let onSelect: () -> Void
+    let besideLogo: Bool
     var style: HarnessStyle = .bundled
 
     @State private var hovering = false
@@ -600,7 +603,9 @@ private struct FormTile: View {
         var sample = cell
         sample.form = form
         sample.elements = MenuBarLayout.standard
-        return StatusItemRenderer.cellImage(sample, height: NSStatusBar.system.thickness)
+        return StatusItemRenderer.cellImage(
+            sample, besideLogo: besideLogo,
+            height: NSStatusBar.system.thickness)
     }
 
     var body: some View {

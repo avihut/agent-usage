@@ -31,9 +31,9 @@ public protocol UsageProvider: Sendable {
     /// identity ("✳︎" for Claude), not app branding.
     var menuBarGlyph: String { get }
     /// The vendor's own logo, where the app may carry it: it stands in the
-    /// app's windows instead of `menuBarGlyph`. The digest, the command line
-    /// and the terminal view keep the character. Nil = the character
-    /// everywhere.
+    /// app's windows, and in the menu bar if it names files for that, instead
+    /// of `menuBarGlyph`. The digest, the command line and the terminal view
+    /// keep the character. Nil = the character everywhere.
     var logo: ProviderLogo? { get }
     /// The vendor's brand accent — tints the glyph, the heatmap ramp, and
     /// the model palette's first hue. Vendor identity like the glyph; the

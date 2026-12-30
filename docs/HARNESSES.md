@@ -383,23 +383,32 @@ succeeds it for Google's plans, and it stays metered for API-key use.
 - OFFICIAL FILES, UNCHANGED: scaled as a whole, never redrawn, recoloured,
   faded or cut. `HarnessStyle.accent` still colours charts, models and the
   heatmap; a logo never seeds a colour.
-- WHOLE OR NOT AT ALL: with no logo declared, no folder, or either of its
-  two files (light window, dark window) missing or unusable, that agent
-  draws its character everywhere, through the code that always drew it. A file
-  macOS would draw wrongly counts as unusable (`ProviderLogo.isUsable`): it
-  leaves out filters, alpha masks, blend modes and more without an error, and
-  cuts a file without a `viewBox` to its ink. That list can't be complete (a
-  hole in a clip path gets filled, too), so COMPARE A NEW FILE WITH A
+- WHOLE OR NOT AT ALL: with no logo declared, no folder, or either file of a
+  pair (light ground, dark ground) missing or unusable, that agent draws its
+  character where that pair would stand, through the code that always drew it.
+  A file macOS would draw wrongly counts as unusable (`ProviderLogo.isUsable`):
+  it leaves out filters, alpha masks, blend modes and more without an error,
+  and cuts a file without a `viewBox` to its ink. That list can't be complete
+  (a hole in a clip path gets filled, too), so COMPARE A NEW FILE WITH A
   BROWSER'S DRAWING before it comes in.
 - ONE QUESTION, TWO VIEWS: `HarnessMark` (the mark in a square of its own, and
   in tiles) and `HarnessInlineMark` (the mark in a line of text) ask
-  `HarnessLogos`; no other view does, except the account chips, which can hold
-  only text and show the agent's name alone where it has a logo. A logo fills
-  the square the character has, so nothing beside it moves; only in the model
-  picker and in About, where the character has no square, the name starts a
-  few points further right. The menu bar item still draws the character.
+  `HarnessLogos` for the windows' pair; no other view does, except the account
+  chips, which can hold only text and show the agent's name alone where it has
+  a logo. A logo fills the square the character has, so nothing beside it
+  moves; only in the model picker and in About, where the character has no
+  square, the name starts a few points further right.
+- THE MENU BAR HAS A PAIR OF ITS OWN (`ProviderLogo.menuBar`, 2026-12-30): the
+  vendor's one-colour files, one for bright bars and one for dark ones, and
+  the side of the square they are drawn in (vendors leave different margins).
+  Windows and bar are decided apart: without a usable pair here the bar keeps
+  the character while the windows have the logo. (A declared logo always names
+  the windows' pair, so the other way round is only a broken file there.) The
+  item can't tint a logo the way it inks its digits, so what the character
+  says by changing stands beside it: UI.md, "A logo in the menu bar".
 - TAKING ONE OUT is one small commit, because a company may ask for it: delete
-  its folder and its provider's `logo` line. `ProviderLogoTests` fails on half
+  its folder and its provider's `logo` line. Out of the bar alone: its two
+  files and the `menuBar` part of that line. `ProviderLogoTests` fails on half
   of it: a declared file that isn't there, or a file nobody declares.
 
 ## Codex (v0.27.0)
