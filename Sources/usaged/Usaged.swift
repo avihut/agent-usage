@@ -25,6 +25,13 @@ struct Usaged {
             print("usaged \(AppIdentity.version)")
             exit(0)
         }
+        // Stays ahead of everything that reads or opens something: asked any
+        // later, a folder that goes in between crashes the engine. launchd
+        // starts it again, from the path it is registered under.
+        guard AppDefaults.isReachable else {
+            note(AppDefaults.unreachable)
+            exit(1)
+        }
         ProcessSignals.ignoreBrokenPipes()
         StartupTrace.shared.sink = { note($0) }
         StartupTrace.shared.mark(

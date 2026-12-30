@@ -46,6 +46,9 @@ import UsageCore
 @main
 struct UsageCLI {
     static func main() async {
+        // Stays the first line: asked any later, a folder that goes in between
+        // (the app being replaced) crashes the command.
+        guard AppDefaults.isReachable else { die(AppDefaults.unreachable, code: 27) }
         let arguments = CommandLine.arguments
         // Modes are chosen by argv[1] ONLY — a mode name appearing later
         // is somebody's flag VALUE (`sessions --branch state` must run the

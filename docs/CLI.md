@@ -24,7 +24,10 @@ incident is open, 23 `notices --check` while anything is pending, and
 `headroom`'s answers: 24 at or over the cap, 25 a forecast fails
 `--forecast`, 26 nothing to judge, and 27 another transcript scan of the
 same account is already running, or the engine took a `session` question
-and was too busy to answer in time (nothing was scanned either way), and
+and was too busy to answer in time (nothing was scanned either way), or the
+command's own folder went away as it started, because the app or the package
+is being replaced (any noun, `--version` too: stdout is empty, `--json`
+included, and stderr says so in one line), and
 28 the selected account's first transcript scan hasn't finished — every
 reading of its activity (`activity`, `cost`, `models`, `model`, `sessions`
 and `session` without `--all`, `account`'s token fields, `get activity.*`)
