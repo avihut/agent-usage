@@ -285,12 +285,6 @@ struct ActivityFollowerTests {
         }
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
-    }
-
     @Test("with a saved scan the transcripts are never scanned, whatever arrives")
     func neverScansForItself() async {
         let source = CountingSource()

@@ -25,6 +25,52 @@ final class Box<T>: @unchecked Sendable {
     }
 }
 
+/// Until `condition` holds, however slow the machine is: true as soon as it
+/// does. Some two thousand tests start at once, and every step an engine takes
+/// off the main actor waits its turn among them. On a busy Mac that is most of
+/// a minute, so the limit is only for what never comes.
+///
+/// A shorter one is for a test where the wrong thing comes too, only later.
+@MainActor
+func eventually(
+    within limit: Duration = .seconds(180), _ condition: @MainActor () async -> Bool
+) async -> Bool {
+    let end = ContinuousClock.now + limit
+    while ContinuousClock.now < end {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return await condition()
+}
+
+/// How long a client waits for a reply that must come. It crosses the main
+/// actor, which other tests hold for seconds on a busy machine: only a real
+/// hang takes this long.
+let replyPatience: TimeInterval = 180
+
+/// An answer the stand-in for the network keeps back until the test lets it
+/// go, so that a request is out for as long as the test needs.
+///
+/// All stubbed requests of the process share one thread. Holding one stops
+/// every other suite's, and so does a sleep in a handler: let it go soon.
+final class HeldAnswer: Sendable {
+    private let held = Box(false)
+    private let gate = DispatchSemaphore(value: 0)
+
+    /// For the handler. The limit is for a test that never lets go.
+    func wait() {
+        held.value = true
+        // Signalled again: once open it stays open.
+        if gate.wait(timeout: .now() + 60) == .success { gate.signal() }
+        held.value = false
+    }
+
+    /// The request is out, and its answer isn't.
+    var isHeld: Bool { held.value }
+
+    func letGo() { gate.signal() }
+}
+
 /// URLProtocol stub that routes by bearer token, so concurrently running
 /// suites never trample each other's handlers: every test registers its own
 /// unique token and only sees its own requests.

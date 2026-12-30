@@ -126,18 +126,6 @@ struct MeteringHostTests {
         }
     }
 
-    /// Polls a condition on the main actor; false on timeout.
-    private func eventually(
-        _ timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
-    }
-
     /// The switch is a stored edit: the host hands it to that account's engine
     /// alone, and takes the answer away with it.
     @Test("saved resets: on for one account, and turning it off deletes the answer")
@@ -457,18 +445,23 @@ struct MeteringHostTests {
         let fixture = try Fixture()
         defer { fixture.tearDown() }
         fixture.enroll(fixture.personal)
-        let host = fixture.makeHost(stagger: 40)
+        // Out of reach of the wait below, however long that takes.
+        let host = fixture.makeHost(stagger: 600)
+        let before = Date()
         host.start()
+        let after = Date()
         defer { host.shutdown() }
 
         let first = try #require(host.engines["default"])
         let second = try #require(host.engines[fixture.personalID])
+        // The second engine's first poll is 300 s after the start (index
+        // 1 × 600 / 2), whatever the time is by now.
+        let next = try #require(second.nextRefreshAt)
+        #expect(before + 300 <= next && next <= after + 300)
         let landed = await eventually { first.state.snapshot != nil }
         #expect(landed)
-        // The second engine's first poll is 20s out (index 1 × 40 / 2) and
-        // nothing has been fetched for it yet.
-        let next = try #require(second.nextRefreshAt)
-        #expect(abs(next.timeIntervalSince(Date().addingTimeInterval(20))) < 3)
+        // And nothing has been fetched for it yet.
+        #expect(second.nextRefreshAt == next)
         #expect(second.state.snapshot == nil)
     }
 

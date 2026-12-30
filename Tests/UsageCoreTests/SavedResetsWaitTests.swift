@@ -13,12 +13,6 @@ struct SavedResetsWaitTests {
     private let owner = SavedResetsLedger.owner(of: "u-a@example.com|o")
     private let hour: TimeInterval = 3600
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, !condition() { try? await Task.sleep(for: .milliseconds(20)) }
-        return condition()
-    }
-
     /// Started with the switch off, at the slowest pace there is.
     private func quietRig(_ body: (Rig) async throws -> Void) async throws {
         let rig = try Rig()
@@ -231,11 +225,12 @@ struct SavedResetsWaitTests {
         // Leaves limits in the cache.
         try await rig.start(allowed: nil)
         // Within the host's stagger only what was held back may hurry.
-        try await rig.start(allowed: Rig.signIn, launchDelay: isHeld ? 100 : hour) { engine in
+        try await rig.start(allowed: Rig.signIn, launchDelay: isHeld ? 170 : hour) { engine in
             if isHeld { await rig.follow() }
             #expect(!engine.sessionsIndexed && (engine.savedResetsHeldSince != nil) == isHeld)
         }
-        #expect(await eventually { rig.status?.stateValue == .known })
+        // Sooner than the launch poll, which would bring the answer too.
+        #expect(await eventually(within: .seconds(150)) { rig.status?.stateValue == .known })
         #expect(rig.ordinaryAsked == 2 && rig.resetsAsked == 1 && rig.engine.savedResetsHeldSince == nil)
     }
 
@@ -244,9 +239,9 @@ struct SavedResetsWaitTests {
         let rig = try Rig()
         defer { rig.teardown() }
         try await rig.start(allowed: nil)
-        try await rig.start(allowed: Rig.signIn, launchDelay: 100)
+        try await rig.start(allowed: Rig.signIn, launchDelay: 170)
         #expect(await eventually { rig.status?.waitCaption?.hasPrefix("next check ") == true })
-        #expect(rig.ordinaryAsked == 1 && self.wait(rig) <= 100)
+        #expect(rig.ordinaryAsked == 1 && self.wait(rig) <= 170)
     }
 
     @Test("a request still out is joined by no other, however long ago it began")
@@ -292,14 +287,13 @@ struct SavedResetsWaitTests {
     @Test("somebody else signs in while it is asked: \"checking…\" ends with the request")
     func signInMeanwhile() async throws {
         try await quietRig { rig in
-            rig.delay.value = 0.4
             rig.allow(Rig.signIn)
-            let asking = Task { await rig.follow() }
-            #expect(await eventually { rig.resetsAsked == 1 })
-            rig.engine.publishSavedResetsChange()
-            #expect(rig.status?.waitCaption == "checking…")
-            try rig.signIn("b@example.com")
-            await asking.value
+            try await rig.follow {
+                rig.engine.publishSavedResetsChange()
+                #expect(rig.status?.waitCaption == "checking…")
+                try rig.signIn("b@example.com")
+            }
+            #expect(rig.resetsAsked == 1)
             rig.engine.endSavedResetsTurn()
             #expect(rig.services.savedResets.asking.isEmpty)
             #expect(rig.status?.waitCaption != "checking…")

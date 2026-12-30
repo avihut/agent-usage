@@ -10,15 +10,8 @@ import Testing
 @MainActor
 struct QuietAccountExpiryTests {
     private static let tomorrow = Date().addingTimeInterval(86400)
-
-    private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
-    }
+    /// Under `ActivityScanThrottle.spacing`, with room for the launch.
+    private static let soonerThanTheWrite = Duration.seconds(50)
 
     // MARK: The decision
 
@@ -109,11 +102,11 @@ struct QuietAccountExpiryTests {
                 return
             }
         }
-        // Inside the minute, so the write alone is not scanned before the
-        // test ends: what finds the transcript is the tick.
+        // The write alone is scanned a minute after the launch scan began: what
+        // finds the transcript sooner is the tick.
         try fixture.transcript(fixture.personal, id: "found", minutesAgo: 5)
         engine.refresh(.timer, now: Self.tomorrow)
-        #expect(await eventually { engine.sessions.map(\.id) == ["found"] })
+        #expect(await eventually(within: Self.soonerThanTheWrite) { engine.sessions.map(\.id) == ["found"] })
     }
 
     @Test("so does a local provider's, which polls no network")
@@ -133,7 +126,7 @@ struct QuietAccountExpiryTests {
         try TempTree(root: fixture.codexSessions).write(
             "2026/10/14/rollout-found.jsonl", KeptRolloutTests.lines(2).joined(separator: "\n") + "\n")
         engine.refresh(.timer, now: Self.tomorrow)
-        #expect(await eventually { engine.sessions.count == sessions + 1 })
+        #expect(await eventually(within: Self.soonerThanTheWrite) { engine.sessions.count == sessions + 1 })
     }
 
     // MARK: Accounts without an engine

@@ -121,17 +121,6 @@ struct MultiHarnessHostTests {
         }
     }
 
-    private func eventually(
-        _ timeout: TimeInterval = 4, _ condition: @MainActor () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
-    }
-
     @Test("two harnesses, two accounts called default, two engines and one digest")
     func twoHarnesses() async throws {
         let fixture = try Fixture()
@@ -399,10 +388,7 @@ struct MultiHarnessHostTests {
         await slow.set(hold: { for await _ in released { return } })
         let second = fixture.makeHost([fixture.antigravity], runner: slow)
         second.start()
-        let deadline = Date().addingTimeInterval(4)
-        while await slow.quotaRuns.isEmpty, Date() < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        #expect(await eventually { await !slow.quotaRuns.isEmpty })
         #expect(await slow.quotaRuns.count == 1)
         return (second, slow, release, support)
     }
@@ -502,10 +488,13 @@ struct MultiHarnessHostTests {
         try fixture.codexRollout(daysAgo: 0.3)
         try fixture.antigravityConversation(daysAgo: 0.4)
         let host = fixture.makeHost(
-            [fixture.claude, fixture.codex, fixture.antigravity], stagger: 60)
+            [fixture.claude, fixture.codex, fixture.antigravity], stagger: 600)
         host.start()
         defer { host.shutdown() }
-        // With the stagger applied to all three, the last would wait 40s.
+        // With the stagger applied to all three, the last would wait 400 s,
+        // which is longer than `eventually` does.
+        #expect(host.engines["codex"]?.isRefreshing == true)
+        #expect(host.engines["antigravity"]?.isRefreshing == true)
         let read = await eventually {
             host.engines["antigravity"]?.state.snapshot != nil
         }
@@ -569,7 +558,7 @@ struct MultiHarnessHostTests {
         // harness out from under the person.
         try FileManager.default.removeItem(at: fixture.geminiTmp)
         host.reprobe()
-        _ = await eventually(1) { false }
+        try await Task.sleep(for: .seconds(1))
         #expect(host.roster.rows.map(\.id) == ["claude", "gemini"])
     }
 
