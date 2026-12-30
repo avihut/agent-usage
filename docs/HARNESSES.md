@@ -397,7 +397,14 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   only text and show the agent's name alone where it has a logo. A logo fills
   the square the character has, so nothing beside it moves; only in the model
   picker and in About, where the character has no square, the name starts a
-  few points further right. The menu bar item still draws the character.
+  few points further right.
+- THE MENU BAR HAS A PAIR OF ITS OWN (`ProviderLogo.menuBar`, 2026-12-30): the
+  vendor's one-colour files, one for bright bars and one for dark ones, and
+  the side of the square they are drawn in (vendors leave different margins).
+  Windows and bar are decided apart: without a usable pair here the bar keeps
+  the character while the windows have the logo, or the other way round. The
+  item can't tint a logo the way it inks its digits, so what the character
+  says by changing stands beside it: UI.md, "A logo in the menu bar".
 - TAKING ONE OUT is one small commit, because a company may ask for it: delete
   its folder and its provider's `logo` line. `ProviderLogoTests` fails on half
   of it: a declared file that isn't there, or a file nobody declares.

@@ -86,6 +86,28 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   pickers mask this via `acceptsFirstMouse`). `makeKey()` right after
   `popover.show` fixes it; keep it if the show path ever moves.
 
+## A logo in the menu bar
+
+- NOTHING IS DONE TO A VENDOR'S LOGO (2026-12-30, user-approved drawing;
+  [HARNESSES.md](HARNESSES.md#logos)): `Model.Group.logo` replaces the mark's
+  runs with `.logo` (`StatusItemRenderer+Logo.swift`), drawn from the file for
+  the item's ground, without a tint, a grey, the dark bar's halo or a colour
+  behind it. What the character says by changing stands BESIDE it, left to
+  right: an outage as a round "!" in the capsule's colour (`.outage`), the
+  pending-notice dot (`.news`, never knocked out of the logo). Old numbers
+  grey the meters alone; in the Dot form, where only the grey mark told an old
+  account from a quiet one, the old one draws a short dash (`.dash`) for the
+  ring, in the form picker's tile too (`besideLogo`).
+- Each of these has a width in `runWidth`, unlike `.indicator`, and carries
+  its harness (the dash its cell), so hover, click and the panel's anchor need
+  nothing of their own. A bar is about 15 points wider during an outage, 7
+  with the dot.
+- The files are read and decoded once per launch (`HarnessLogos`); a redraw
+  only draws. `Logo` compares by those pictures' identity, so the
+  identical-model skip still works: never build one per render.
+- No provider without a pair takes any of this: `glyphRuns` draws its
+  character as before, byte for byte.
+
 ## Menu bar form, per account
 
 - MENU BAR PER ACCOUNT (2026-09-07 v0.97.0, user-directed, replacing

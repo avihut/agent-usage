@@ -89,8 +89,8 @@ extension StatusItemRenderer {
             runs.append(Tagged(
                 run: .gap(gap), harness: group.harnessID, cell: cell.profileID))
             runs.append(contentsOf: cellRuns(
-                cell, harness: group.harnessID, expanded: expanded, now: model.now,
-                ghosts: model.ghosts))
+                cell, harness: group.harnessID, expanded: expanded, besideLogo: group.logo != nil,
+                now: model.now, ghosts: model.ghosts))
         }
         return runs
     }
@@ -108,7 +108,7 @@ extension StatusItemRenderer {
     /// letter like every other form, since it is not "the" account.
     static func cellRuns(
         _ cell: Cell, harness: String = HarnessResolution.bundledProviderID, expanded: Bool,
-        now: Date, ghosts: Bool
+        besideLogo: Bool, now: Date, ghosts: Bool
     ) -> [Tagged] {
         var runs: [Tagged] = []
         // A dot has never carried a letter (its color is the whole
@@ -121,7 +121,8 @@ extension StatusItemRenderer {
             })
         }
         runs.append(contentsOf: elementRuns(
-            cell, harness: harness, expanded: expanded, now: now, ghosts: ghosts))
+            cell, harness: harness, expanded: expanded, besideLogo: besideLogo, now: now,
+            ghosts: ghosts))
         return runs
     }
 
@@ -130,13 +131,14 @@ extension StatusItemRenderer {
     /// its gap — unless the preview asked for ghosts.
     static func elementRuns(
         _ cell: Cell, harness: String = HarnessResolution.bundledProviderID, expanded: Bool,
-        now: Date, ghosts: Bool
+        besideLogo: Bool, now: Date, ghosts: Bool
     ) -> [Tagged] {
         var runs: [Tagged] = []
         var drawn = false
         for element in MenuBarLayout.normalized(cell.elements) {
             let body: [Run] = switch element {
-            case .meters: expanded ? segmentRuns(cell.segments, stale: cell.stale) : metersRuns(cell)
+            case .meters: expanded
+                ? segmentRuns(cell.segments, stale: cell.stale) : metersRuns(cell, besideLogo: besideLogo)
             case .runsOut(let scope): runsOutRuns(cell, scope: scope, now: now, ghosts: ghosts)
             }
             guard !body.isEmpty else { continue }
@@ -153,12 +155,15 @@ extension StatusItemRenderer {
         return runs
     }
 
-    /// The meters in the cell's form.
-    static func metersRuns(_ cell: Cell) -> [Run] {
+    /// The meters in the cell's form. `besideLogo`: in the Dot form a quiet and
+    /// an old account are almost the same ring, and the greyed mark tells them
+    /// apart; a logo doesn't grey, so the old one draws a dash.
+    static func metersRuns(_ cell: Cell, besideLogo: Bool = false) -> [Run] {
         switch cell.form {
         case .digits:
             return segmentRuns(cell.segments, stale: cell.stale)
         case .dot:
+            if besideLogo, cell.stale { return [.dash] }
             return [.sentinel(
                 sentinelColor(cell), filled: (worstSeverity(cell) ?? 0) >= badgeSeverity)]
         case .rings:
@@ -228,10 +233,12 @@ extension StatusItemRenderer {
     /// One cell alone, no glyph — the Settings thumbnails: an account's
     /// own numbers in a candidate form.
     static func cellImage(
-        _ cell: Cell, height: CGFloat, now: Date = Date(), ghosts: Bool = false, ground: Ground = .dark
+        _ cell: Cell, besideLogo: Bool, height: CGFloat, now: Date = Date(), ghosts: Bool = false,
+        ground: Ground = .dark
     ) -> NSImage {
         image(
-            runs: cellRuns(cell, expanded: false, now: Model.minute(now), ghosts: ghosts),
+            runs: cellRuns(
+                cell, expanded: false, besideLogo: besideLogo, now: Model.minute(now), ghosts: ghosts),
             height: height, ground: ground)
     }
 

@@ -173,6 +173,7 @@ extension AppDelegate {
         let picker = MenuBarFormPicker(
             cell: MenuBarModelBuilder.sampleCell(for: registry.focusedProfile, registry: registry),
             selection: prefs.form(for: registry.focusedProfile), onSelect: { _ in },
+            besideLogo: HarnessLogos.menuBar(of: store.provider.id) != nil,
             style: store.style)
         write(ImageRenderer(content: picker.padding(14).background(Color(nsColor: .windowBackgroundColor))), "form-picker.png")
         // Settings → Menu bar's per-account rows, one per enrolled account

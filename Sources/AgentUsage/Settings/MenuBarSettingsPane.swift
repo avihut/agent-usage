@@ -106,7 +106,8 @@ struct MenuBarSettingsCard: View {
                             } else if let id = registry.focusedProfile?.id {
                                 registry.setMenuBarForm(id: id, form: form)
                             }
-                        })
+                        },
+                        besideLogo: HarnessLogos.menuBar(of: registry.focusedStore.provider.id) != nil)
                 }
             } else {
                 note("Each account draws in the form set on its own row below, with the elements added there.")
@@ -253,7 +254,8 @@ struct AccountInBarRow: View {
                     MenuBarFormPicker(
                         cell: MenuBarModelBuilder.sampleCell(for: profile, registry: registry),
                         selection: profile.menuBarForm,
-                        onSelect: { registry.setMenuBarForm(id: profile.key, form: $0) })
+                        onSelect: { registry.setMenuBarForm(id: profile.key, form: $0) },
+                        besideLogo: HarnessLogos.menuBar(of: profile.providerID) != nil)
                     Text("Add to the bar")
                     MenuBarElementPalette(
                         registry: registry, profile: profile, elements: profile.menuBarElements,

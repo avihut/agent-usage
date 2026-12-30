@@ -4,35 +4,56 @@ import UsageCore
 /// The vendors' logos this app carries, read once from its own bundle. Looked
 /// up by provider id, because a digest names a harness by id and carries no
 /// picture. Nil means today's character, whatever the reason: no logo
-/// declared, no folder, a file missing or not drawn right by macOS.
+/// declared, no folder, a file missing or not drawn right by macOS. The windows
+/// and the menu bar are asked apart: an agent can have its logo in one of them.
 @MainActor
 enum HarnessLogos {
-    private static let loaded: [String: (light: NSImage, dark: NSImage)] = {
-        guard let root = Bundle.main.resourceURL?.appending(path: ProviderLogo.folderName) else { return [:] }
-        var logos: [String: (light: NSImage, dark: NSImage)] = [:]
-        for provider in HarnessResolution.standardProviders() {
-            guard let files = provider.logo?.windows,
-                  let data = ProviderLogo.read(files, of: provider.id, in: root),
-                  let light = NSImage(data: data.light), light.isValid, light.size.height > 0,
-                  let dark = NSImage(data: data.dark), dark.isValid, dark.size.height > 0
-            else { continue }
-            logos[provider.id] = (light, dark)
+    private static let windows = byProvider { logo, id in pictures(logo.windows, of: id) }
+    private static let menuBars = byProvider { logo, id in
+        logo.menuBar.flatMap { bar in
+            pictures(bar.files, of: id).map { StatusItemRenderer.Logo(pictures: $0, side: bar.side) }
         }
-        return logos
-    }()
+    }
 
-    static func has(_ providerID: String) -> Bool { loaded[providerID] != nil }
+    private static func byProvider<Found>(_ find: (ProviderLogo, String) -> Found?) -> [String: Found] {
+        var found: [String: Found] = [:]
+        for provider in HarnessResolution.standardProviders() {
+            found[provider.id] = provider.logo.flatMap { find($0, provider.id) }
+        }
+        return found
+    }
+
+    private static func pictures(
+        _ files: ProviderLogo.Files, of providerID: String
+    ) -> ProviderLogo.Pair<NSImage>? {
+        guard let root = Bundle.main.resourceURL?.appending(path: ProviderLogo.folderName) else { return nil }
+        return ProviderLogo.read(files, of: providerID, in: root)?.whole { data in
+            NSImage(data: data).flatMap { $0.isValid && $0.size.height > 0 ? $0 : nil }
+        }
+    }
+
+    static func has(_ providerID: String) -> Bool { windows[providerID] != nil }
 
     /// The logo in a square of `side` points, scaled as a whole.
     static func image(of providerID: String, side: CGFloat, onDark: Bool) -> NSImage? {
-        guard let logo = loaded[providerID].map({ onDark ? $0.dark : $0.light }) else { return nil }
-        let scale = side / max(logo.size.width, logo.size.height)
-        let size = NSSize(width: logo.size.width * scale, height: logo.size.height * scale)
-        return NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
-            logo.draw(in: NSRect(
-                x: (side - size.width) / 2, y: (side - size.height) / 2,
-                width: size.width, height: size.height))
+        guard let logo = windows[providerID]?.on(dark: onDark) else { return nil }
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { box in
+            logo.drawWhole(in: box)
             return true
         }
+    }
+
+    /// What the menu bar item draws for this agent.
+    static func menuBar(of providerID: String) -> StatusItemRenderer.Logo? { menuBars[providerID] }
+}
+
+extension NSImage {
+    /// As large as `box` allows without a change of its shape, and centred.
+    func drawWhole(in box: NSRect) {
+        let scale = min(box.width, box.height) / max(size.width, size.height)
+        let fitted = NSSize(width: size.width * scale, height: size.height * scale)
+        draw(in: NSRect(
+            x: box.midX - fitted.width / 2, y: box.midY - fitted.height / 2,
+            width: fitted.width, height: fitted.height))
     }
 }

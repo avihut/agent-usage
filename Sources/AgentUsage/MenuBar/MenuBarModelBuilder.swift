@@ -53,6 +53,7 @@ enum MenuBarModelBuilder {
             return StatusItemRenderer.model(
                 for: store.state, predictions: store.predictions,
                 glyph: store.provider.menuBarGlyph, accent: store.style.accent,
+                logo: HarnessLogos.menuBar(of: store.provider.id),
                 serviceStatus: store.serviceStatus, notices: store.notices,
                 form: prefs.form(for: registry.focusedProfile),
                 expandsFocus: prefs.expandsFocus,
@@ -91,6 +92,7 @@ enum MenuBarModelBuilder {
                 harnessID: id,
                 glyph: harness?.glyph ?? store.provider.menuBarGlyph,
                 accent: harness?.accent ?? store.style.accent,
+                logo: HarnessLogos.menuBar(of: id),
                 incident: harness?.serviceStatus?.alarmingImpact
                     ?? (harness == nil ? store.serviceStatus?.alarmingImpact : nil),
                 indicator: harness?.notices?.indicator
@@ -110,6 +112,7 @@ enum MenuBarModelBuilder {
             return StatusItemRenderer.model(
                 for: store.state, predictions: store.predictions,
                 glyph: store.provider.menuBarGlyph, accent: store.style.accent,
+                logo: HarnessLogos.menuBar(of: store.provider.id),
                 serviceStatus: store.serviceStatus, notices: store.notices,
                 expandsFocus: prefs.expandsFocus, now: now)
         }
@@ -142,7 +145,7 @@ enum MenuBarModelBuilder {
                 elements: cell.elements)
         }
         return StatusItemRenderer.Model(
-            glyph: model.glyph, accent: model.accent, incident: model.incident,
+            glyph: model.glyph, accent: model.accent, logo: model.logo, incident: model.incident,
             indicator: model.indicator, cells: cells, expandsFocus: model.expandsFocus,
             now: now, ghosts: model.ghosts)
     }
