@@ -2,8 +2,13 @@ import Foundation
 
 /// One macOS alert, ready to send.
 public struct Alert: Sendable, Equatable {
-    /// What every id of ours starts with.
+    /// What every id about a reset starts with.
     public static let prefix = "reset|"
+    /// And about a limit. Another beginning, because 0.104.0 clears away
+    /// whatever starts with `prefix` and isn't in its own plan.
+    static let limitPrefix = "limit|"
+
+    public static func isOurs(_ id: String) -> Bool { id.hasPrefix(prefix) || id.hasPrefix(limitPrefix) }
 
     /// macOS replaces an alert that has the same id.
     public let id: String
@@ -15,12 +20,14 @@ public struct Alert: Sendable, Equatable {
     public let providerID: String
     /// The account (`ProfileKey`) at which a click opens the panel instead.
     public let account: String?
+    /// The limit (`LiveMeter.label`) whose card a click opens there.
+    public let limit: String?
     /// Back in Notification Center, without a banner: it was told before.
     public let isQuiet: Bool
 
     public init(
         id: String, title: String, subtitle: String, body: String, providerID: String,
-        account: String? = nil, isQuiet: Bool = false
+        account: String? = nil, limit: String? = nil, isQuiet: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -28,6 +35,7 @@ public struct Alert: Sendable, Equatable {
         self.body = body
         self.providerID = providerID
         self.account = account
+        self.limit = limit
         self.isQuiet = isQuiet
     }
 }
@@ -96,11 +104,15 @@ public struct AlertAccount: Sendable, Equatable {
     public let asksForSaved: Bool
     /// The notice that they are on, while nobody was shown it.
     public let unshown: UnshownNotice?
+    /// The account's limits; nil when the last check failed or is old.
+    public let reading: AlertReading?
+    /// Signed out, or the plan has lapsed: no limit of it comes free.
+    public let isBlocked: Bool
 
     public init(
         key: String, providerID: String, agentName: String, serviceName: String, name: String?,
         announced: [Announcement]?, saved: SavedResetsStatus? = nil, asksForSaved: Bool = false,
-        unshown: UnshownNotice? = nil
+        unshown: UnshownNotice? = nil, reading: AlertReading? = nil, isBlocked: Bool = false
     ) {
         self.key = key
         self.providerID = providerID
@@ -111,14 +123,16 @@ public struct AlertAccount: Sendable, Equatable {
         self.saved = saved
         self.asksForSaved = asksForSaved
         self.unshown = unshown
+        self.reading = reading
+        self.isBlocked = isBlocked
     }
 
     var title: String { [agentName, name].compactMap(\.self).joined(separator: " · ") }
 }
 
 /// What was told already, in `alerts.json`: which announcement to which
-/// account, never the sentence, and which saved resets
-/// (`SavedResetAlerts.swift`).
+/// account, never the sentence, which saved resets (`SavedResetAlerts.swift`),
+/// and how each limit was last read (`LimitMemory.swift`).
 struct AlertMemory: Codable, Sendable, Equatable {
     struct Told: Codable, Sendable, Equatable {
         let account: String
@@ -148,6 +162,9 @@ struct AlertMemory: Codable, Sendable, Equatable {
     /// (`UnshownNoticeAlerts`). Once is enough, so they stay. Optional like
     /// `saved`.
     var toldUnshown: [String]?
+    /// Optional like `saved`. An older app drops it, and then the next look
+    /// only takes note again.
+    var limits: [Limit]?
 
     func told(_ key: String, account: String) -> Told? {
         announcements.first { $0.account == account && $0.key == key }
