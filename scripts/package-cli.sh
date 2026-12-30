@@ -71,6 +71,12 @@ done
 cp LICENSE "$stage/"
 
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "dist/$archive" -C dist/package "agent-usage-$version"
+# Exactly these: the app's own things, the agents' logos above all, stay out.
+holds=$(tar -tzf "dist/$archive" | LC_ALL=C sort)
+[ "$holds" = "$(printf "agent-usage-$version/%s\n" "" LICENSE agent-usage usage-tui usaged)" ] || {
+    printf 'package-cli: the archive holds something else than its three programs and the license:\n%s\n' "$holds" >&2
+    exit 1
+}
 sha256=$(shasum -a 256 "dist/$archive" | cut -d' ' -f1)
 sed -e "s|@REPOSITORY@|$repository|" -e "s|@VERSION@|$version|" -e "s|@SHA256@|$sha256|" \
     -e "s|@URL@|https://github.com/$repository/releases/download/v$version/$archive|" \

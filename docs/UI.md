@@ -114,7 +114,9 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   identical-model skip still works: never build one per render.
 - No provider without a pair takes any of this: `glyphRuns` draws its
   character as before, byte for byte. `--snapshot` pins both beside each
-  other, with an invented sign (`statusitem-logo*.png`).
+  other, with an invented sign (`statusitem-logo*.png`), and every agent as it
+  is really drawn (`statusitem-logo-agents*.png`). The run fails if a declared
+  logo isn't there or can't be read, not if it is drawn wrongly.
 
 ## Menu bar form, per account
 
@@ -722,7 +724,7 @@ and its bars keep the stale grey — the agent refreshes it on its next run.
   `--resets-next`, `--resets-off` or `--resets-unread` (with `--several` for two
   accounts) of `demo-digest.py`; the
   rows are in the panel, the switch is in `accounts-cards-{dark,light}.png`, the
-  privacy card's row in `privacy-{dark,light}.png`.
+  privacy card's row in `about-{dark,light}.png`.
 - Picture both: `scripts/demo-digest.py --credit --promotion <file>`; the
   opened sentence is `offer-words.png` of `--snapshot`, its loud notice
   is in `panel-dark.png` and `panel-light.png`.

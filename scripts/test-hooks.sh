@@ -229,6 +229,76 @@ done
 git reset -q --hard "$base"
 git clean -qfd
 
+# The agents' logos: a file and its checksum come, stay and go together. The
+# "logo" is an invented one, its name as awkward as an owner may choose.
+logos=Support/Logos
+shelve_logo() {
+    mkdir -p "$logos/agent"
+    printf '<svg/>\n' >"$logos/agent/a logo.svg"
+    printf 'whose they are\n' >"$logos/README.md"
+    (cd "$logos" && shasum -a 256 "agent/a logo.svg" >SHA256SUMS)
+    git add -A
+}
+unshelve_logo() {
+    git reset -q --hard "$base"
+    git clean -qfd
+}
+logo_trips() { # logo_trips <what the refusal names>
+    git add -A
+    fails "$scripts/guard.sh"
+    passes test -n "$(grep -E "^ *(holds|lists)  .*  $1\$" "$out")"
+    fails "$scripts/guard.sh" --staged
+    passes test -n "$(grep -E "^ *(holds|lists)  .*  $1\$" "$out")"
+    unshelve_logo
+}
+shelve_logo
+passes "$scripts/guard.sh"
+passes "$scripts/guard.sh" --staged
+printf ' ' >>"$logos/agent/a logo.svg"
+logo_trips "agent/a logo.svg"
+shelve_logo
+printf '<svg></svg>\n' >"$logos/agent/another.svg"
+fails "$scripts/guard.sh" # not even staged yet
+passes "$scripts/guard.sh" --staged
+logo_trips "agent/another.svg"
+shelve_logo
+printf '<svg></svg>\n' >"$logos/agent/anöther \"one\".svg" # git quotes this name
+logo_trips 'agent/anöther "one".svg'
+shelve_logo
+rm "$logos/agent/a logo.svg"
+logo_trips "agent/a logo.svg"
+shelve_logo
+printf '<svg/>\n' >"$logos/README.md" # the same bytes, by a link
+ln -sf ../README.md "$logos/agent/a logo.svg"
+logo_trips "agent/a logo.svg"
+shelve_logo
+(cd "$logos" && shasum -a 256 ../../Package.swift >>SHA256SUMS)
+logo_trips "../../Package.swift"
+shelve_logo
+rm "$logos/SHA256SUMS"
+logo_trips "agent/a logo.svg"
+# Taken out whole, it is fine again, before and after it is staged.
+shelve_logo
+git commit -qm 'chore: a logo'
+rm -r "$logos/agent"
+: >"$logos/SHA256SUMS"
+passes "$scripts/guard.sh"
+git add -A
+passes "$scripts/guard.sh" --staged
+unshelve_logo
+
+# lint-shell.sh: a pattern without its "(" inside "$(…)" is fine for a newer
+# bash and for shellcheck, and the end of the script in macOS's own.
+cat >scripts/tool.sh <<'TOOL'
+#!/usr/bin/env bash
+said=$(case "$1" in a) echo b ;; esac)
+echo "$said"
+TOOL
+fails "$scripts/lint-shell.sh" scripts/tool.sh
+sed -i '' 's/in a)/in (a)/' scripts/tool.sh
+passes "$scripts/lint-shell.sh" scripts/tool.sh
+git reset -q --hard "$base"
+
 # --staged reads the INDEX: a violation staged and then fixed only in the
 # working tree is still what the commit would record.
 printf 'let beacon = "https://telemetry.example.com/collect"\n' >>Sources/UsageCore/Links.swift

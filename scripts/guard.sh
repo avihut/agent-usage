@@ -171,6 +171,30 @@ if hits=$("${grep_tree[@]}" -n 'savedResetsFrom' -- Sources tui/src ":!$switch")
         "$(cut -d: -f1,2 <<<"$hits")"
 fi
 
+# 10. The agents' logos are their owners' files, byte for byte (docs/HARNESSES.md,
+#     "Logos"): the folder holds exactly what its SHA256SUMS lists. The working
+#     tree counts what isn't tracked yet too: bundle.sh copies it.
+logos=Support/Logos
+listing=(git ls-files -z --cached --others --exclude-standard)
+[ "${1:-}" = "--staged" ] && listing=(git ls-files -z --cached)
+holds=$("${listing[@]}" -- "$logos" | while IFS= read -r -d '' file; do
+    case "$file" in ("$logos/README.md" | "$logos/SHA256SUMS") continue ;; esac
+    if [ "${1:-}" != "--staged" ]; then
+        if [ -L "$file" ]; then # bundle.sh leaves it out, whatever it leads to
+            printf 'a link  %s\n' "${file#"$logos/"}"
+            continue
+        fi
+        [ -e "$file" ] || continue # deleted, not staged yet
+    fi
+    printf '%s  %s\n' "$(show "$file" | shasum -a 256 | cut -d' ' -f1)" "${file#"$logos/"}"
+done | LC_ALL=C sort)
+lists=$({ show "$logos/SHA256SUMS" 2>/dev/null || true; } | sed '/^$/d' | LC_ALL=C sort)
+if [ "$holds" != "$lists" ]; then
+    fail "$logos doesn't hold what its SHA256SUMS lists: an owner's file stays as published, and comes and goes with its checksum" \
+        "$(LC_ALL=C comm -3 <(printf '%s\n' "$lists") <(printf '%s\n' "$holds") |
+            sed -e '/^[[:space:]]*$/d' -e $'s/^\t/holds  /' -e t -e 's/^/lists  /')"
+fi
+
 if [ "$failures" -gt 0 ]; then
     printf '\nguard: %d rule(s) tripped\n' "$failures" >&2
     exit 1

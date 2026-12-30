@@ -83,15 +83,16 @@ lists the full catalog, including the AX verification pair
   that aren't Swift source: token-shaped strings, signing identities,
   package/crate dependencies, the §10 HOST ALLOWLIST (every host `Sources`
   and `tui/src` name — a new host is a §10 amendment first, then a line
-  there), script↔mise-task pairing, and every check the merge ruleset
+  there), script↔mise-task pairing, the agents' logos matching their
+  checksums, and every check the merge ruleset
   record requires being a job some workflow defines (a required check
   nothing reports blocks every PR forever). The app scripts are zsh, which
   shellcheck cannot read (SC1071): `lint-shell` gives them `zsh -n` and
   shellcheck the hook scripts, which are bash for that reason (and
-  3.2-safe — macOS's own: no apostrophe inside a `${VAR:?message}`, 3.2
+  3.2-safe — macOS's own, so `lint-shell` has `/bin/bash` parse them: no apostrophe inside a `${VAR:?message}`, 3.2
   reads it as an unterminated quote — `test-hooks` caught that one).
   THE HOOK SCRIPTS HAVE TESTS: `scripts/test-hooks.sh` (`mise run
-  test-hooks`, 157 checks, in pre-push and the merge gate) drives every
+  test-hooks`, in pre-push and the merge gate) drives every
   script through its pass AND refusal paths in a throwaway repo under
   `.build/` — a new hook script or rule lands with its cases there. MERGE
   (squash-first since 2026-09-20): `daft.merge.style = squash` — a git
@@ -282,7 +283,9 @@ lists the full catalog, including the AX verification pair
 - THAT IT RUNS ON macOS 15 is CI's to prove: its `oldest-macos` job takes the
   image `package-app` built and runs it there (`mise run test-app-runs --
   <dmg>`): both tools answer, and the app draws its panel from an invented
-  digest. The pictures are kept with the run for a week.
+  digest with every agent in it. A logo macOS 15 can't read fails the run; one
+  it draws wrongly doesn't, so LOOK at the pictures when a logo is new. They
+  are kept with the run for a week.
 - A plain `swift build`, and the command line package (`package-cli.sh`),
   still record 15.0: the first is never launched as an app, the second draws
   no window.
@@ -695,4 +698,5 @@ newer version is tagged, and the way to get it is another `mise run dist`.
   `CFBundleIconFile` points at it. Changing the mark = editing the renderer.
 - The agents' logos (`Support/Logos`, [HARNESSES.md](HARNESSES.md#logos)) go
   the same way, into `Contents/Resources/Logos`, before signing. Only the app
-  carries them: the command line package holds none.
+  carries them: `package-cli.sh` fails if its archive holds anything but its
+  three programs and the license.

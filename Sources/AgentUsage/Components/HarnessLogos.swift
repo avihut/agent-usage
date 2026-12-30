@@ -34,6 +34,22 @@ enum HarnessLogos {
 
     static func has(_ providerID: String) -> Bool { windows[providerID] != nil }
 
+    /// Whose logo it is, while this app draws it anywhere.
+    static func credit(of provider: any UsageProvider) -> String? {
+        windows[provider.id] != nil || menuBars[provider.id] != nil ? provider.logo?.credit : nil
+    }
+
+    /// One line per declared logo that isn't drawn. The app says nothing and
+    /// draws the character; the snapshot hatch fails on it.
+    static func faults() -> [String] {
+        HarnessResolution.standardProviders().flatMap { provider -> [String] in
+            guard let logo = provider.logo else { return [] }
+            return (windows[provider.id] == nil ? ["\(provider.id): its logo for the windows can't be drawn"] : [])
+                + (logo.menuBar != nil && menuBars[provider.id] == nil
+                    ? ["\(provider.id): its logo for the menu bar can't be drawn"] : [])
+        }
+    }
+
     /// The logo in a square of `side` points, scaled as a whole.
     static func image(of providerID: String, side: CGFloat, onDark: Bool) -> NSImage? {
         guard let logo = windows[providerID]?.on(dark: onDark) else { return nil }
