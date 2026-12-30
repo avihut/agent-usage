@@ -155,36 +155,42 @@ extension StatusItemRenderer {
         return runs
     }
 
-    /// The meters in the cell's form. `besideLogo`: in the Dot form a quiet and
-    /// an old account are almost the same ring, and the greyed mark tells them
-    /// apart; a logo doesn't grey, so the old one draws a dash.
+    /// The meters in the cell's form. `besideLogo`: with no number to go by,
+    /// some forms leave it to the greyed mark to say so. A logo doesn't grey,
+    /// so beside one they say it themselves: the Dot form, where a quiet and an
+    /// old account are almost the same ring, draws a dash, and a shape that
+    /// would draw nothing (or, old and at 0%, only a paler track) the digits' "–".
     static func metersRuns(_ cell: Cell, besideLogo: Bool = false) -> [Run] {
+        let nothing: [Run] = [.text("–", quiet(cell), font)]
         switch cell.form {
         case .digits:
             return segmentRuns(cell.segments, stale: cell.stale)
         case .dot:
-            if besideLogo, cell.stale { return [.dash] }
+            let read = worstSeverity(cell) != nil || cell.segments?.contains { $0.percent != nil } == true
+            if besideLogo, cell.stale || !read { return [.dash] }
             return [.sentinel(
                 sentinelColor(cell), filled: (worstSeverity(cell) ?? 0) >= badgeSeverity)]
         case .rings:
             // An account with ONE limit wears it as the outer ring: a lone
             // inner ring reads as a gauge with its big half missing.
             let lone = cell.segments?.count == 1
-            return [.rings(
-                outer: slot(cell.segments, rank: lone ? 0 : 1, stale: cell.stale),
-                inner: lone ? nil : slot(cell.segments, rank: 0, stale: cell.stale),
-                stale: cell.stale)]
+            let outer = slot(cell.segments, rank: lone ? 0 : 1, stale: cell.stale)
+            let inner = lone ? nil : slot(cell.segments, rank: 0, stale: cell.stale)
+            let fills = [outer, inner].compactMap { $0?.fraction }
+            if besideLogo, fills.isEmpty || cell.stale && fills.allSatisfy({ $0 == 0 }) { return nothing }
+            return [.rings(outer: outer, inner: inner, stale: cell.stale)]
         case .compactDigits:
             return compactRuns(cell)
         case .bars:
-            guard cell.segments != nil else { return [.text("–", quiet(cell), font)] }
+            guard cell.segments != nil else { return nothing }
             // A LONE limit sits centred instead of top-aligned over two
             // empty rows. Two limits keep the historical three-row frame:
             // that is every pre-0.101 account without a scoped limit, and
             // its pixels are pinned (`statusitem-form-bars.png`).
             let rows = cell.segments?.count == 1 ? 1 : 3
-            return [.bars(
-                (0..<rows).map { slot(cell.segments, rank: $0, stale: cell.stale) }, stale: cell.stale)]
+            let slots = (0..<rows).map { slot(cell.segments, rank: $0, stale: cell.stale) }
+            if besideLogo, slots.allSatisfy({ $0 == nil }) { return nothing }
+            return [.bars(slots, stale: cell.stale)]
         }
     }
 

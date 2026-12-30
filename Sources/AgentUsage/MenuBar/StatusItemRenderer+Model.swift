@@ -46,7 +46,7 @@ extension StatusItemRenderer {
             var indicator = false
             let cells: [Cell]
 
-            /// Every cell stale, or none at all: the mark greys too.
+            /// Every cell stale, or none at all: the mark greys too (a logo never).
             var stale: Bool { cells.allSatisfy(\.stale) }
 
             func replacingCells(_ cells: [Cell]) -> Group {

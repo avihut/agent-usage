@@ -154,6 +154,8 @@ struct ProviderLogoTests {
         var declared: [String: ProviderLogo] = [:]
         for provider in HarnessResolution.standardProviders() { declared[provider.id] = provider.logo }
         #expect(Self.mismatches(declared, in: root) == [])
+        // The menu bar item is 22 points high: a larger logo would be cut.
+        #expect(declared.values.compactMap(\.menuBar?.side).allSatisfy { (8...22).contains($0) })
     }
 
     @Test("taking one logo out: its folder and its line, and the others stay")

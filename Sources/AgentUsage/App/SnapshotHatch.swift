@@ -542,6 +542,7 @@ extension AppDelegate {
                     harness("antigravity", [cell("antigravity", "A", nil, form: form)]),
                 ])))
         }
+        everyCase += logoStatusItems()
 
         let height = NSStatusBar.system.thickness
         // Every case on both grounds (0.100.1): the dark bar's PNGs keep
