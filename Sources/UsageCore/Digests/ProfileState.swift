@@ -329,7 +329,7 @@ public enum MeteringDigest {
                         ProfileFacts.privateName(section.profile).map { (section.profile.id, $0) }
                     }, uniquingKeysWith: { first, _ in first })
                 : [:],
-            // For the notice that has to name every account it's about. Only the
+            // For the notices that have to name the account they're about. Only the
             // folder's own name: its alert may show no path.
             folderNames: accounts.count > 1
                 ? Dictionary(

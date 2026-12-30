@@ -133,10 +133,12 @@ public enum NoticePhrasing {
         let items = notices.filter { !$0.hasExpired(at: now) }.map {
             let account = $0.profileIDOrDefault
             // Named like its alert, which never shows an email.
-            let name = $0.isSavedReset || $0.isAboutSavedResetsOn ? privateNames[account] : accountLabels[account]
+            let isPrivate = $0.kindValue == .reset || $0.isSavedReset || $0.isAboutSavedResetsOn
+            let name = isPrivate ? privateNames[account] : accountLabels[account]
+            // These two always say whose they are.
+            let needsName = $0.kindValue == .reset || $0.isAboutSavedResetsOn
             return card(
-                $0, serviceName: serviceName,
-                accountLabel: name ?? ($0.isAboutSavedResetsOn ? folderNames[account] : nil),
+                $0, serviceName: serviceName, accountLabel: name ?? (needsName ? folderNames[account] : nil),
                 savedResets: savedResets, now: now, calendar: calendar, locale: locale)
         }
         return NoticesCard(
@@ -211,7 +213,8 @@ public enum NoticePhrasing {
                 detail = "Limits emptied ahead of their reset."
             }
             return Words(
-                title: "Limit reset · \(serviceName)", detail: detail,
+                title: "Limit reset · \(serviceName)",
+                detail: [accountLabel, detail].compactMap(\.self).joined(separator: " · "),
                 when: "~" + dayClock(notice.occurredAt, now: now, calendar: calendar, locale: locale))
 
         case .outage:

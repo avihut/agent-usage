@@ -250,12 +250,13 @@ mod tests {
         assert!(!text(&strip).join("\n").contains(dot));
     }
 
-    /// One agent's row, cell for cell what it was before the names.
+    /// One agent's row doesn't name the agent. Which of its accounts it is, the
+    /// notice says itself.
     #[test]
     fn one_agent_needs_no_name() {
         let (_, buffer) = draw(&golden("live-state-v1.json"), 80, 50);
         let rows = text(&buffer);
-        let said = "▍ Limit reset · Claude  Weekly (all) fell from 71% ahead o…";
+        let said = "▍ Limit reset · Claude  .claude · Weekly (all) fell from 7…";
         assert_eq!(section(&rows, 1)[0], format!("{said}  ~18:10 yesterday  ×"));
         assert!(rows[1].contains("1 notice"), "{}", rows[1]);
     }
