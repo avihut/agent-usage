@@ -30,6 +30,8 @@ struct SavedResetsEngineTests {
         let now = Box<Date?>(nil)
         private(set) var engine: UsageEngine!
         private(set) var services: ProviderServices!
+        /// Right before and right after the engine began.
+        private(set) var begun = Date.distantPast...Date.distantPast
 
         static let signIn = "u-a@example.com|o"
 
@@ -88,6 +90,7 @@ struct SavedResetsEngineTests {
                 home: home,
                 credentials: CredentialChain(sources: [WatchedCredentialSource(token: token, onToken: onToken)]),
                 client: stubbedClient())
+            let before = Date()
             services = ProviderServices(
                 provider: provider, bundleID: "com.test.resets", roots: roots, pollsStatus: false)
             let box = published, waits = waits, now = now
@@ -99,6 +102,7 @@ struct SavedResetsEngineTests {
                     box.value = state
                     waits.mutate { $0.append(state.engine.savedResets?.waitCaption) }
                 })
+            begun = before...max(before, Date())
             await beforeScan(engine)
             // The engine asks by itself too, as soon as it has started. While
             // that request is out `follow` returns at once, before its answer.

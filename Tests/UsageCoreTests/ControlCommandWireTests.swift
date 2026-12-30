@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 import Testing
@@ -109,7 +110,9 @@ struct ControlCommandWireTests {
 
         // Real threads, not tasks: 32 blocking connects on the cooperative
         // pool would queue behind its few threads and never arrive at once.
-        let callers = 32
+        // Served one by one: the last waits for everybody's turn on the main
+        // actor, which took two minutes on a Mac that was busy.
+        let callers = 32, patience = 3 * replyPatience
         let collected = OSAllocatedUnfairLock(initialState: [(answer: ControlExchange, after: TimeInterval)]())
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let group = DispatchGroup()
@@ -117,7 +120,7 @@ struct ControlCommandWireTests {
                 group.enter()
                 Thread.detachNewThread {
                     let began = Date()
-                    let answer = ControlSocket.exchange(.status, to: url, timeout: replyPatience)
+                    let answer = ControlSocket.exchange(.status, to: url, timeout: patience)
                     let after = Date().timeIntervalSince(began)
                     collected.withLock { $0.append((answer, after)) }
                     group.leave()
@@ -142,18 +145,24 @@ struct ControlCommandWireTests {
             .appending(path: "ccp-\(String(UInt32.random(in: 0..<0xFFFFFF), radix: 36))")
             .appending(path: "control.sock")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        // The answer waits until the client has hung up.
-        let (hungUp, hangUp) = AsyncStream.makeStream(of: Void.self)
+        let isAnswering = Box(false), hungUp = Box(false)
         let socket = ControlSocket(socketURL: url) { _ in
-            for await _ in hungUp {}
+            isAnswering.value = true
+            _ = await eventually { hungUp.value }
             return ControlReply(ok: true, message: "late")
         }
         try socket.start()
         defer { socket.stop() }
 
-        let gaveUp = await Task.detached { ControlSocket.send(.status, to: url, timeout: 0.05) }.value
-        #expect(gaveUp == nil)
-        hangUp.finish()
+        // By hand, to leave when the host is at work on the answer. On the
+        // connection of one that left before it was let in, `SO_NOSIGPIPE`
+        // can't be set any more, and that ends a process that isn't a host.
+        let client = ControlSocketLoadTests.silentClient(url)
+        let line = Array(#"{"status":{}}"#.utf8) + [0x0A]
+        #expect(Darwin.write(client, line, line.count) == line.count)
+        #expect(await eventually { isAnswering.value })
+        close(client)
+        hungUp.value = true
         // Served one by one, so the host has written the late reply into the
         // closed connection before this one's turn comes.
         let next = await Task.detached { ControlSocket.send(.status, to: url, timeout: replyPatience) }.value

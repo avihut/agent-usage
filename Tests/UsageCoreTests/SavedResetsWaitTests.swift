@@ -25,6 +25,12 @@ struct SavedResetsWaitTests {
         try await body(rig)
     }
 
+    /// Whether `date` is `after` seconds from the engine's start.
+    private func isDue(_ date: Date?, _ after: TimeInterval, _ rig: Rig) -> Bool {
+        // A second is how much later than the floor the refresh is put.
+        date.map { rig.begun.lowerBound + after <= $0 && $0 <= rig.begun.upperBound + after + 2 } ?? false
+    }
+
     private func wait(_ rig: Rig) -> TimeInterval { rig.engine.nextRefreshAt?.timeIntervalSinceNow ?? .infinity }
 
     // MARK: - The click
@@ -50,7 +56,7 @@ struct SavedResetsWaitTests {
             #expect(self.wait(rig) > hour)
             rig.allow(Rig.signIn)
             #expect(rig.requests.value.count == 1 && !rig.engine.isRefreshing)
-            #expect(self.wait(rig) <= TriggerGate.floor + 1 && self.wait(rig) > TriggerGate.floor - 60)
+            #expect(self.isDue(rig.engine.nextRefreshAt, TriggerGate.floor, rig))
             #expect(rig.status?.nextCheckAt == rig.engine.nextRefreshAt)
             #expect(rig.status?.waitCaption?.hasPrefix("next check ") == true)
         }
@@ -182,8 +188,7 @@ struct SavedResetsWaitTests {
         await rig.follow()
         #expect(await eventually { rig.engine.savedResetsTurn == nil })
         #expect(rig.resetsAsked == 0)
-        let left = try #require(rig.status?.nextCheckAt).timeIntervalSinceNow
-        #expect(left > hour - 120 && left <= hour)
+        #expect(isDue(rig.status?.nextCheckAt, hour, rig))
     }
 
     @Test("the time can't be written down: that is a reason, not a wait")
@@ -229,8 +234,9 @@ struct SavedResetsWaitTests {
             if isHeld { await rig.follow() }
             #expect(!engine.sessionsIndexed && (engine.savedResetsHeldSince != nil) == isHeld)
         }
-        // Sooner than the launch poll, which would bring the answer too.
-        #expect(await eventually(within: .seconds(150)) { rig.status?.stateValue == .known })
+        // The refresh began as the scan landed, so the start above ended after
+        // it. The launch poll would bring the answer too, only later.
+        #expect(rig.status?.stateValue == .known)
         #expect(rig.ordinaryAsked == 2 && rig.resetsAsked == 1 && rig.engine.savedResetsHeldSince == nil)
     }
 

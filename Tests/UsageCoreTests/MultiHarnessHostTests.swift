@@ -557,9 +557,11 @@ struct MultiHarnessHostTests {
         // Latched: a directory that goes away mid-session never drops a
         // harness out from under the person.
         try FileManager.default.removeItem(at: fixture.geminiTmp)
+        // Codex joins with the reprobe that no longer finds Gemini.
+        try fixture.codexRollout(daysAgo: 0.1)
         host.reprobe()
-        try await Task.sleep(for: .seconds(1))
-        #expect(host.roster.rows.map(\.id) == ["claude", "gemini"])
+        #expect(await eventually { host.present.contains("codex") })
+        #expect(host.roster.rows.map(\.id) == ["claude", "codex", "gemini"])
     }
 
     /// Cached activity counts in the all-agents total (2026-11-21): the

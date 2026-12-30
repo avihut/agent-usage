@@ -17,8 +17,11 @@ struct ControlSocketLoadTests {
     }
 
     /// Connects and sends nothing, holding the connection open.
-    private func silentClient(_ url: URL) -> Int32 {
+    static func silentClient(_ url: URL) -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        // A host drops who is slow, and then a write would end this process.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { buffer in
@@ -40,7 +43,7 @@ struct ControlSocketLoadTests {
         try socket.start()
         defer { socket.stop() }
 
-        let squatter = silentClient(url)
+        let squatter = Self.silentClient(url)
         defer { close(squatter) }
         // Queued behind the squatter on a SERIAL loop: without the server's
         // read timeout this caller is never served at all. The wait is
@@ -48,7 +51,7 @@ struct ControlSocketLoadTests {
         // fast": wall-clock bounds measure the machine (a CI runner took 7 s
         // for a 2 s timeout), never the loop.
         let reply = await Task.detached {
-            ControlSocket.send(.status, to: url, timeout: ControlSocket.serverTimeout * 15)
+            ControlSocket.send(.status, to: url, timeout: replyPatience)
         }.value
         #expect(reply == ControlReply(ok: true, message: "served"))
         // And the squatter was dropped, not merely outlived: the server
@@ -65,17 +68,31 @@ struct ControlSocketLoadTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         #expect(ControlSocket.exchange(.status, to: url, timeout: 0.2) == .notListening)
 
-        // Late is after the first caller gave up, whenever that is.
-        let (gaveUp, giveUp) = AsyncStream.makeStream(of: Void.self)
+        // As both hosts do. `SO_NOSIGPIPE` can't be set any more on the
+        // connection of a caller that left before it was let in.
+        ProcessSignals.ignoreBrokenPipes()
+        // Late is after the first callers gave up, whenever that is.
+        let gaveUp = Box(false)
         let socket = ControlSocket(socketURL: url) { _ in
-            for await _ in gaveUp {}
+            _ = await eventually { gaveUp.value }
             return ControlReply(ok: true, message: "late")
         }
         try socket.start()
         defer { socket.stop() }
-        let late = await Task.detached { ControlSocket.exchange(.status, to: url, timeout: 0.1) }.value
-        #expect(late == .noAnswer)
-        giveUp.finish()
+        // After the limit it was given, not the usual one. On a busy Mac one
+        // call can take longer than both; with the usual one all of them do.
+        var isItsOwn = false
+        for _ in 0..<10 where !isItsOwn {
+            let (late, took) = await Task.detached {
+                let begun = ContinuousClock.now
+                let late = ControlSocket.exchange(.status, to: url, timeout: 0.1)
+                return (late, ContinuousClock.now - begun)
+            }.value
+            #expect(late == .noAnswer)
+            isItsOwn = took < .seconds(ControlSocket.clientTimeout)
+        }
+        #expect(isItsOwn)
+        gaveUp.value = true
         let patient = await Task.detached {
             ControlSocket.exchange(.status, to: url, timeout: replyPatience)
         }.value
@@ -97,13 +114,13 @@ struct ControlSocketLoadTests {
         try socket.start()
         defer { socket.stop() }
         // `printf '{"status":{}}\n' | nc -U control.sock` does exactly this.
-        let fd = silentClient(url)
+        let fd = Self.silentClient(url)
         defer { close(fd) }
         let line = Array(#"{"status":{}}"#.utf8) + [0x0A]
         #expect(Darwin.write(fd, line, line.count) == line.count)
         #expect(shutdown(fd, SHUT_WR) == 0)
         halfClose.finish()
-        var tv = timeval(tv_sec: 30, tv_usec: 0)
+        var tv = timeval(tv_sec: Int(replyPatience), tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var reply = [UInt8](repeating: 0, count: 4096)
         let got = recv(fd, &reply, reply.count, 0)
@@ -186,6 +203,6 @@ struct ControlSocketLoadTests {
         }
         try socket.start()
         defer { socket.stop() }
-        #expect(DeepQuerySessionsCLI.engineLookup(socket: url, timeout: 30)("default", "abc") == .busy)
+        #expect(DeepQuerySessionsCLI.engineLookup(socket: url, timeout: replyPatience)("default", "abc") == .busy)
     }
 }

@@ -10,8 +10,6 @@ import Testing
 @MainActor
 struct QuietAccountExpiryTests {
     private static let tomorrow = Date().addingTimeInterval(86400)
-    /// Under `ActivityScanThrottle.spacing`, with room for the launch.
-    private static let soonerThanTheWrite = Duration.seconds(50)
 
     // MARK: The decision
 
@@ -84,6 +82,8 @@ struct QuietAccountExpiryTests {
             StubURLProtocol.register(token: token) { _ in (403, loadFixture("real-2026-12-03-plan-refused")) }
         case .backingOff: StubURLProtocol.register(token: token) { _ in (429, Data()) }
         }
+        // So what finds the transcript below is the tick, not the write.
+        try fixture.leaveUnwatched(fixture.personal)
         let host = fixture.makeHost()
         host.start()
         defer { host.shutdown() }
@@ -102,31 +102,35 @@ struct QuietAccountExpiryTests {
                 return
             }
         }
-        // The write alone is scanned a minute after the launch scan began: what
-        // finds the transcript sooner is the tick.
+        #expect(engine.sessions.isEmpty)
         try fixture.transcript(fixture.personal, id: "found", minutesAgo: 5)
         engine.refresh(.timer, now: Self.tomorrow)
-        #expect(await eventually(within: Self.soonerThanTheWrite) { engine.sessions.map(\.id) == ["found"] })
+        #expect(await eventually { engine.sessions.map(\.id) == ["found"] })
     }
 
     @Test("so does a local provider's, which polls no network")
     func localTick() async throws {
         let fixture = try MultiHarnessHostTests.Fixture()
         defer { fixture.tearDown() }
-        try fixture.codexRollout(daysAgo: 0.1)
-        let host = fixture.makeHost([fixture.claude, fixture.codex])
-        host.start()
-        defer { host.shutdown() }
-        let engine = try #require(host.engines["codex"])
+        // An engine of its own: a host starts none for a harness without a
+        // folder, and that is what keeps the write below from being watched.
+        let engine = UsageEngine(
+            provider: fixture.codex, profileID: "default",
+            services: ProviderServices(
+                provider: fixture.codex, bundleID: "com.test.harnesses", roots: fixture.roots,
+                pollsStatus: false),
+            defaults: fixture.defaults, bundleID: "com.test.harnesses", roots: fixture.roots,
+            host: .daemon, publish: { _ in })
+        defer { engine.shutdown() }
         #expect(engine.isLocalProvider)
         #expect(await eventually {
             engine.sessionsIndexed && !engine.isRefreshing && engine.nextRefreshAt != nil
         })
-        let sessions = engine.sessions.count
+        #expect(engine.sessions.isEmpty)
         try TempTree(root: fixture.codexSessions).write(
             "2026/10/14/rollout-found.jsonl", KeptRolloutTests.lines(2).joined(separator: "\n") + "\n")
         engine.refresh(.timer, now: Self.tomorrow)
-        #expect(await eventually(within: Self.soonerThanTheWrite) { engine.sessions.count == sessions + 1 })
+        #expect(await eventually { engine.sessions.count == 1 })
     }
 
     // MARK: Accounts without an engine
