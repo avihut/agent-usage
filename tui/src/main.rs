@@ -1000,13 +1000,13 @@ mod tests {
         draw_in(app, 100, 50)
     }
 
-    /// For what must come: only a real hang takes this long, however busy the
-    /// machine is.
+    /// For what must come, on a busy machine too.
     const PATIENCE: Duration = Duration::from_secs(60);
 
     /// A pane on this digest, drawn once, with an engine that says yes to
     /// everything and records what it was asked: all of the `count` questions
-    /// that are due, and any that come right after them.
+    /// that are due, and any that come within half a second after them. One
+    /// that nobody expects can come later on a busy machine, and is missed.
     fn asked(
         count: usize,
         digest: &serde_json::Value,
@@ -1025,7 +1025,8 @@ mod tests {
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).unwrap();
                 told.send(serde_json::from_str(&line).unwrap()).unwrap();
-                stream.write_all(b"{\"ok\":true}\n").unwrap();
+                // Whoever asked may have given up by now. It is asked all the same.
+                let _ = stream.write_all(b"{\"ok\":true}\n");
             }
         });
         let mut app = App::new(
@@ -1306,7 +1307,7 @@ mod tests {
                 let (tx, rx) = mpsc::channel();
                 let sent = asked(count, &unshown_beside(2), |app| {
                     handle_key(app, KeyCode::Char(key), &tx);
-                    rx.recv().unwrap();
+                    rx.recv_timeout(PATIENCE).unwrap();
                     // While it is still there a move changes nothing.
                     go(app);
                     let mut rows = six_resets();
