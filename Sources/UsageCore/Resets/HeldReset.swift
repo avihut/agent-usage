@@ -67,6 +67,38 @@ extension SavedReset: ResetNamed {
     }
 }
 
+extension SavedReset {
+    /// How many of `old` are missing in `new` that could be used and hadn't
+    /// ended. One held back by the vendor can't have been used.
+    static func gone(from old: [SavedReset], to new: [SavedReset], at now: Date) -> Int {
+        let count = { (resets: [SavedReset]) in resets.reduce(0) { $0 + $1.count } }
+        let old = ResetMatch.gathered(old.filter {
+            !$0.isOver(at: now) && [.now, .whenLimitFull].contains($0.availability(at: now))
+        })
+        let new = ResetMatch.gathered(new)
+        let pairs = ResetMatch.pair(new.map { $0[0] }, with: old.map { $0[0] })
+        return old.indices.reduce(0) { sum, index in
+            sum + max(0, count(old[index]) - (pairs.firstIndex(of: index).map { count(new[$0]) } ?? 0))
+        }
+    }
+}
+
+/// Between these two answers of an account's list exactly one saved reset went
+/// before its end. By itself that doesn't say it was used (a lowered plan takes
+/// them too); beside a limit that emptied in the same time it does. Several at
+/// once don't say it either.
+public struct UsedReset: Codable, Sendable, Equatable {
+    public let after: Date
+    public let before: Date
+
+    /// Whether what happened between two readings can be what it did. The list
+    /// is asked for right after the limits, so the two can seem the wrong way
+    /// round by a moment.
+    func covers(_ start: Date, _ end: Date) -> Bool {
+        end >= after.addingTimeInterval(-NoticeLedger.grantTolerance) && start <= before
+    }
+}
+
 extension SavedResetGroup: ResetNamed {
     var what: String { "\(kind)\n\(name)" }
     var isUnknown: Bool { kind == SavedReset.Kind.unknown.rawValue }

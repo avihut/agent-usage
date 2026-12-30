@@ -19,6 +19,42 @@ struct SavedResetsLedgerTests {
         try body(folder)
     }
 
+    @Test("one reset that went before its end is remembered, with the two answers around it")
+    func used() throws {
+        let later = now + 30 * 86400
+        let weekly = { (count: Int, ends: Date?) in SavedReset(kind: .weekly, count: count, endsAt: ends) }
+        let model = SavedReset(kind: .model, model: "Fable", count: 1, endsAt: later)
+        let blocked = SavedReset(kind: .weekly, count: 1, endsAt: later, availability: .notNow)
+        let full = SavedReset(kind: .weekly, count: 1, endsAt: later, availability: .whenLimitFull)
+        let cases: [(before: [SavedReset], after: [SavedReset], isUsed: Bool)] = [
+            ([weekly(1, later)], [], true),
+            ([weekly(2, later), model], [weekly(1, later), model], true),
+            ([full], [], true),
+            // It ended by itself, was never usable, is still there, or is new.
+            ([weekly(1, now + 60)], [], false),
+            ([blocked], [], false),
+            ([weekly(1, later)], [weekly(1, later)], false),
+            ([weekly(1, later)], [blocked], false),
+            ([], [weekly(1, later)], false),
+            // Two at once: a lowered plan takes them like that.
+            ([weekly(1, later), model], [], false),
+        ]
+        for (index, item) in cases.enumerated() {
+            withFolder { folder in
+                let ledger = SavedResetsLedger(directory: folder, now: now)
+                ledger.land(.known(item.before), for: owner, at: now)
+                ledger.land(.known(item.after), for: owner, at: now + hour)
+                let used = item.isUsed ? UsedReset(after: now, before: now + hour) : nil
+                #expect(ledger.answers[owner]?.used == used, "case \(index)")
+                // Kept over a failure, a restart and an answer without news.
+                ledger.fail(.offline, for: owner, at: now + 2 * hour)
+                ledger.land(.known(item.after), for: owner, at: now + 3 * hour)
+                let again = SavedResetsLedger(directory: folder, now: now + 4 * hour)
+                #expect(again.answers[owner]?.used == used, "case \(index)")
+            }
+        }
+    }
+
     @Test("an hour between two requests, over a restart and a clock set back")
     func spacing() {
         withFolder { folder in

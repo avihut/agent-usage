@@ -94,6 +94,17 @@ alert.
   ONE exception is the ongoing row's running clock ("Ongoing · N min"),
   which ticks locally like the incident banner's. Pinned by
   NoticePhrasingTests (Auckland-offset fixture) and the golden.
+- AN EARLY RESET (2026-12-31). With several accounts the row starts with whose
+  limit it was, by the names the alerts use, never the email. It can also come from
+  a saved reset the person used: then exactly one reset went from the account's list
+  before its end (`UsedReset`, between two clear answers), and exactly one early
+  reset was filed in the same time. The engine marks that row
+  (`Notice.usedSavedReset`), which then says "You used a saved reset" and lights no
+  dot. Until the next hourly answer the row reads like any other; several gone at
+  once, or several early resets, and nobody can tell. Not known: whether the reset
+  time moves when a saved reset is used. If it does, no row is filed at all,
+  because the detector only knows a drop under an unmoved time. Nothing wrong is
+  said either way.
 - MENU BAR RULE (`NoticesCard.indicator`, decided by the WRITER so app and
   TUI can't disagree): a pending notice with no surface of its own lights
   a white 6pt dot at the glyph's top-right (`StatusItemRenderer` `.indicator`

@@ -61,6 +61,23 @@ struct NoticePhrasingTests {
         #expect(detail(names: [:], folders: [:]) == fell)
     }
 
+    /// A reset the person used isn't told as if the vendor had given it, and
+    /// lights no dot: they did it themselves.
+    @Test(arguments: [(71, "You used a saved reset. Weekly (all) fell from 71%."),
+                      (0, "You used a saved reset. Your limits emptied.")])
+    func aUsedSavedResetSaysSo(from: Int, detail: String) {
+        var notice = Notice(
+            id: Notice.resetID(at: now), kind: "reset", occurredAt: now, endedAt: now, recordedAt: now,
+            meterLabel: "Weekly (all)", fromPercent: from)
+        func card() -> NoticeCard {
+            NoticePhrasing.card(notice, serviceName: "Claude", now: now, calendar: calendar, locale: locale)
+        }
+        #expect(card().lightsMenuBarDot)
+        notice.usedSavedReset = true
+        #expect(card().title == "Limit reset · Claude" && card().detail == detail)
+        #expect(!card().lightsMenuBarDot && card().dismissable)
+    }
+
     @Test func aResetNobodyStoodAboveZeroForReadsGenerically() {
         let at = date("2026-09-05T03:00:00Z") // 15:00 local today
         let notice = Notice(

@@ -68,6 +68,38 @@ struct NoticeDetectorTests {
         #expect(ledger.notices.count == 1)
     }
 
+    // MARK: A saved reset that was used
+
+    /// The list was read at hours 1 and 2, and one reset went in between.
+    private var used: UsedReset { UsedReset(after: at(1), before: at(2)) }
+
+    @Test(arguments: [(1.5, true), (0.98, true), (0.9, false), (2.1, false)])
+    func aUsedSavedResetIsToldApartFromTheVendorsOwn(hours: Double, isUsed: Bool) {
+        var ledger = NoticeLedger()
+        NoticeDetector.noteGrants(
+            samples: [sample(hours - 0.01, ["W": 71]), sample(hours + 0.01, ["W": 0])], since: nil, now: at(3),
+            into: &ledger)
+        #expect(ledger.notices.first?.usedSavedReset == nil)
+        #expect(NoticeDetector.noteUsed(used, into: &ledger) == isUsed)
+        #expect(ledger.notices.first?.usedSavedReset == (isUsed ? true : nil))
+        // Said once, and it stands when the list has nothing to add.
+        #expect(!NoticeDetector.noteUsed(used, into: &ledger))
+        #expect(!NoticeDetector.noteUsed(nil, into: &ledger))
+        #expect(ledger.notices.first?.usedSavedReset == (isUsed ? true : nil))
+    }
+
+    @Test func twoEarlyResetsAndOneUsedNobodyCanTellWhich() {
+        var ledger = NoticeLedger()
+        NoticeDetector.noteGrants(
+            samples: [
+                sample(1.1, ["W": 71]), sample(1.2, ["W": 0]), sample(1.6, ["W": 30]), sample(1.7, ["W": 0]),
+            ], since: nil, now: at(3), into: &ledger)
+        #expect(ledger.notices.count == 2)
+        #expect(!NoticeDetector.noteUsed(used, into: &ledger))
+        // Another account's list says nothing about this one.
+        #expect(!NoticeDetector.noteUsed(used, into: &ledger, profileID: "b"))
+    }
+
     // MARK: Outages
 
     private func incident(
