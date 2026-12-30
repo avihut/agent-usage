@@ -148,7 +148,7 @@ private struct AccountRow: View {
                     desk: registry.alerts,
                     onChange: { registry.setSavedResets(id: profile.key, on: $0) },
                     onEndEarlier: { registry.turnOffEarlierSavedResets(id: profile.key) },
-                    onShowNotice: { registry.onShowPanel?(profile.key) })
+                    onShowNotice: { registry.onShowPanel?(profile.key, nil) })
             }
             infoRow("Activity", stateLine)
         }

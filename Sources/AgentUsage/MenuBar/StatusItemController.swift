@@ -96,7 +96,7 @@ final class StatusItemController: NSResponder {
             }
         }
         registry.onProfilesChange = { [weak self] in self?.render() }
-        registry.onShowPanel = { [weak self] account in self?.showPanel(at: account, byClick: true) }
+        registry.onShowPanel = { [weak self] in self?.showPanel(at: $0, limit: $1, byClick: true) }
 
         // The bar-wide preferences are plain @AppStorage in Settings; the
         // bar has to notice them change. Cheap: `render` skips an identical
@@ -428,9 +428,15 @@ final class StatusItemController: NSResponder {
     /// Opens the main panel if it isn't showing — the `--panel` launch
     /// hatch's entry point: synthetic AX clicks on the status item proved
     /// unreliable, and the popover never registers in AXWindows anyway. With a
-    /// person's click elsewhere it opens at the account that click was about.
-    func showPanel(at account: String? = nil, byClick: Bool = false) {
-        if let account, account != registry.focusedID { registry.focus(account) }
+    /// person's click elsewhere it opens at the account that click was about,
+    /// and with a limit at that limit's card, for this once.
+    func showPanel(at account: String? = nil, limit: String? = nil, byClick: Bool = false) {
+        if let account, let limit {
+            registry.peek(account)
+            presence.landing = .init(account: account, limit: limit)
+        } else if let account, account != registry.focusedID {
+            registry.focus(account)
+        }
         let own = items.first { $0.profileID != nil && $0.profileID == account }
         guard !popover.isShown, let button = (own ?? items.first)?.statusItem.button else { return }
         openPanel(from: button, byClick: byClick)
@@ -510,10 +516,11 @@ extension StatusItemController: NSPopoverDelegate {
         // The click's focus is forgotten and activity rules again; a switch
         // decided while the panel was open lands now.
         registry.holdFocus(false)
+        registry.endPeek()
         NotificationCenter.default.post(name: .panelDidClose, object: nil)
-        if let pendingStore {
-            self.pendingStore = nil
-            adopt(pendingStore)
+        if pendingStore != nil {
+            pendingStore = nil
+            adopt(registry.focusedStore)
         }
     }
 }

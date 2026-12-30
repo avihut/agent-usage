@@ -2,6 +2,16 @@ import Foundation
 import UsageCore
 import UserNotifications
 
+/// What a clicked alert was about.
+struct AlertClick: Sendable {
+    /// The provider whose page it is about.
+    let providerID: String
+    /// The account at which the panel is to open.
+    let account: String?
+    /// The limit whose card is to open there.
+    let limit: String?
+}
+
 /// The ONE file that touches macOS's notification system (a lint rule holds
 /// it; spec §10, notifications amendment 2026-12-25). It decides nothing:
 /// `AlertDesk` says what and when, and only the person's click on "Send
@@ -16,15 +26,15 @@ import UserNotifications
 final class AlertSender: NSObject, AlertDelivery {
     nonisolated private static let providerKey = "provider"
     nonisolated private static let accountKey = "account"
+    nonisolated private static let limitKey = "limit"
     nonisolated private static let momentKey = "at"
     private static let category = "reset"
+    private static let limitCategory = "limit"
 
     private let center = UNUserNotificationCenter.current()
-    /// A click, with the provider whose page it is about, or the account at
-    /// which the panel is to open.
-    private let onOpen: @MainActor (_ provider: String, _ account: String?) -> Void
+    private let onOpen: @MainActor (AlertClick) -> Void
 
-    init(onOpen: @escaping @MainActor (_ provider: String, _ account: String?) -> Void) {
+    init(onOpen: @escaping @MainActor (AlertClick) -> Void) {
         self.onOpen = onOpen
         super.init()
         // Set at launch: a click on an alert starts a closed app, and macOS
@@ -35,6 +45,9 @@ final class AlertSender: NSObject, AlertDelivery {
             UNNotificationCategory(
                 identifier: Self.category, actions: [], intentIdentifiers: [],
                 hiddenPreviewsBodyPlaceholder: "News about a limit reset", options: []),
+            UNNotificationCategory(
+                identifier: Self.limitCategory, actions: [], intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: "News about a limit", options: []),
         ])
     }
 
@@ -88,9 +101,10 @@ final class AlertSender: NSObject, AlertDelivery {
         content.title = alert.title
         content.subtitle = alert.subtitle
         content.body = alert.body
-        content.categoryIdentifier = Self.category
+        content.categoryIdentifier = alert.limit == nil ? Self.category : Self.limitCategory
         content.userInfo = [Self.providerKey: alert.providerID]
         if let account = alert.account { content.userInfo[Self.accountKey] = account }
+        if let limit = alert.limit { content.userInfo[Self.limitKey] = limit }
         if let date { content.userInfo[Self.momentKey] = date.timeIntervalSinceReferenceDate }
         if alert.isQuiet { content.interruptionLevel = .passive }
         let request = UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger)
@@ -105,7 +119,7 @@ final class AlertSender: NSObject, AlertDelivery {
         await withCheckedContinuation { answer in
             center.getDeliveredNotifications { @Sendable notifications in
                 let ids = notifications.map(\.request.identifier)
-                answer.resume(returning: Set(ids.filter { $0.hasPrefix(Alert.prefix) }))
+                answer.resume(returning: Set(ids.filter(Alert.isOurs)))
             }
         }
     }
@@ -119,13 +133,13 @@ final class AlertSender: NSObject, AlertDelivery {
     }
 
     nonisolated private static func planned(_ request: UNNotificationRequest) -> PlannedAlert? {
-        guard request.identifier.hasPrefix(Alert.prefix) else { return nil }
+        guard Alert.isOurs(request.identifier) else { return nil }
         let content = request.content
         return PlannedAlert(
             alert: Alert(
                 id: request.identifier, title: content.title, subtitle: content.subtitle,
                 body: content.body, providerID: content.userInfo[providerKey] as? String ?? "",
-                account: content.userInfo[accountKey] as? String),
+                account: content.userInfo[accountKey] as? String, limit: content.userInfo[limitKey] as? String),
             // One without its moment differs from every plan and is replaced.
             at: Date(timeIntervalSinceReferenceDate: content.userInfo[momentKey] as? Double ?? 0))
     }
@@ -153,10 +167,12 @@ extension AlertSender: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let info = response.notification.request.content.userInfo
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let provider = response.notification.request.content.userInfo[Self.providerKey] as? String {
-            let account = response.notification.request.content.userInfo[Self.accountKey] as? String
-            Task { @MainActor in self.onOpen(provider, account) }
+           let provider = info[Self.providerKey] as? String {
+            let click = AlertClick(
+                providerID: provider, account: info[Self.accountKey] as? String, limit: info[Self.limitKey] as? String)
+            Task { @MainActor in self.onOpen(click) }
         }
         completionHandler()
     }
