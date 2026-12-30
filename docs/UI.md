@@ -305,7 +305,8 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   children to catch them), and any real user click dismisses the panel —
   don't AX-verify it while the user is mousing.
 - ALERTS (General, `AlertsCard`, 2026-12-25): one switch, and the only way to
-  macOS's prompt (§10). On or off, the card says what comes for which account, one
+  macOS's prompt (§10). Under it a box for each alert about a limit (2026-12-31), greyed while the
+  switch is off; ticking one asks macOS nothing. Below a line, "Limit resets": those have no box. On or off, the card says what comes for which account, one
   line for those whose saved resets are asked for, one for those whose list can't be read
   (it promises nothing; for the first day, while the last list still stands, it says since
   when and why, one line for each reason), one for those Anthropic gives no list for, one

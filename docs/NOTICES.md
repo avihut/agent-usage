@@ -473,6 +473,39 @@ alert.
   banner, unless the list hadn't answered for it yet (`Announcement.isAsking`).
 - × IN THE PANEL takes back an announcement's alert, not a saved reset's: its next
   reminder still comes.
+- LIMITS (2026-12-31) are the third kind, and each has a box: RUNNING LOW, AVAILABLE AGAIN,
+  ABOUT TO RESET UNUSED. `AlertReading` is what a check found (nil after a failed check and
+  for an old reading: not knowing tells nothing and takes nothing back), `AlertMemory.Limit` how
+  each limit was last read, `LimitAlerts` the rule, `LimitWords` the words. None of it can ask
+  for anything; a test reads the folder for it.
+  - THE FIRST LOOK ONLY TAKES NOTE. Unlike an announcement, what is true already isn't told: the
+    panel shows it. Turning alerts on is a first look, so with alerts off nothing of the
+    limits is kept. What can't be sent when its time comes (box off, refused) is over with. Only
+    "available again" is set from the first look on.
+  - A WINDOW ends when its time has passed and a new one is there, or when it is emptied early
+    (`ResetCliffs.resetKind`). A time that moves without that is the same window.
+  - RUNNING LOW: a limit of a day or longer crosses the Error percentage, once per window. Moving
+    the percentage tells nothing. At 100% it is called full. It names a saved reset only if the
+    account's list is at most two hours old, can be used now and is for that limit.
+  - AVAILABLE AGAIN waits at macOS from the reading that found the limit full (a long one: at the
+    Error percentage) until its reset time, and says "should be". Still full five minutes
+    after that time, it is taken back, and a later reading that shows it free tells it. The
+    5-hour limit isn't free while the whole week is full. More than twelve hours late, never.
+  - EMPTIED EARLY it is told when seen, unless the person did it: with a usable saved reset in the list,
+    it waits for the next answer (two hours at most) and is silent if `savedResets.used` covers
+    the time between the two readings. That comes from the list and not from the panel's
+    notice, which can be dismissed. No banner within an hour of an announced reset.
+  - ABOUT TO RESET UNUSED: the whole week only. The first two readings of the last day must both have
+    40% or more left, by the forecast too where there is one. Held at night, not in the last three hours,
+    not after an early reset, and silent once it came two weeks in a row, until a
+    week ends with less left.
+  - ITS NAME begins with `limit|`, never `reset|`: 0.104.0 clears away every `reset|` it doesn't know.
+    Limits of one account with the same reset share an alert.
+  - A CLICK opens the limit's card at that account without choosing the account
+    (`ProviderRegistry.peek`): once the panel closes, the person's own choice is back.
+  - TWO CHOICES are one constant each in `AlertDesk`: `limitsStartByThemselves` and
+    `freeComesWhenClosed`.
 - VERIFY: never by running the app. The rules are tested in core (`ResetAlertTests`,
-  `SavedResetAlertsTests`, `UnshownNoticeAlertsTests`, `ResetRemindersTests`);
+  `SavedResetAlertsTests`, `UnshownNoticeAlertsTests`, `ResetRemindersTests`, `LimitAlertTests`,
+  `LimitAlertFreeTests`);
   what only macOS can show is tried by a person with `mise run alerts-trial`.

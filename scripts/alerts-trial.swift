@@ -53,8 +53,9 @@ final class Trial {
         // `.standard` is this program's own domain: it has its own bundle id.
         desk = AlertDesk(
             defaults: .standard, fileURL: folder.appending(path: "alerts.json"),
-            delivery: AlertSender { [weak self] _ in
-                self?.note("Clicked. The app would open the usage page now.")
+            delivery: AlertSender { [weak self] in
+                self?.note($0.limit.map { "Clicked. The app would open the card of \($0) now." }
+                    ?? "Clicked. The app would open the usage page now.")
             })
     }
 
@@ -70,6 +71,39 @@ final class Trial {
         end = 0
         await look()
         note("It is used up. Its alert is gone, and no reminder may come.")
+    }
+
+    // MARK: The three alerts about a limit
+
+    /// What the last check found; nil before the first of the buttons.
+    private var limit: AlertReading?
+
+    /// Two checks in a row, because the first one only takes note.
+    private func read(_ percents: [Int], resetsIn seconds: TimeInterval) async {
+        let end = Date().addingTimeInterval(seconds)
+        for percent in percents {
+            limit = AlertReading(
+                at: Date(), errorPercent: 90,
+                limits: [AlertLimit(name: "Weekly · invented", percent: percent, resetsAt: end, window: 7 * 86400, rank: 1)])
+            await look()
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    func runLow() async {
+        await read([50, 92], resetsIn: 3 * 86400)
+        note("The limit is at 92%. A banner comes; a click on it names the limit here.")
+    }
+
+    func comeFree() async {
+        await read([100], resetsIn: 120)
+        note("The limit is full and resets in two minutes: quit, sleep or restart meanwhile.")
+    }
+
+    func leaveUnused() async {
+        await read([20], resetsIn: 30 * 3600)
+        await read([20, 20], resetsIn: 20 * 3600)
+        note("80% is left, and it resets within a day. At night the banner waits until 08:00.")
     }
 
     /// What the app reads from its digest.
@@ -93,7 +127,8 @@ final class Trial {
         await desk.look(at: [
             AlertAccount(
                 key: "trial", providerID: "trial", agentName: "Claude Code", serviceName: "Claude",
-                name: "Client work", announced: announced ?? [], saved: saved, asksForSaved: true),
+                name: "Client work", announced: announced ?? [], saved: saved, asksForSaved: true,
+                reading: limit),
         ])
     }
 
@@ -132,7 +167,7 @@ struct TrialView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             AlertsCard(
-                desk: trial.desk, announcer: "Anthropic", watches: [ResetWatch(name: nil, state: .on)],
+                desk: trial.desk, announcer: "Anthropic", watches: [ResetWatch(name: nil, state: .on)], errorPercent: 90,
                 onOpenAccounts: {})
             HStack {
                 Button("Announce one more") { Task { await trial.announce() } }
@@ -143,6 +178,11 @@ struct TrialView: View {
             HStack {
                 Button("Remind me in 2 minutes") { Task { await trial.remind() } }
                 Button("Use it up") { Task { await trial.useUp() } }
+            }
+            HStack {
+                Button("Limit runs low") { Task { await trial.runLow() } }
+                Button("Limit free in 2 minutes") { Task { await trial.comeFree() } }
+                Button("Limit resets unused") { Task { await trial.leaveUnused() } }
             }
             Text("Everything here is invented.")
                 .font(.caption)

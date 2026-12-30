@@ -464,7 +464,7 @@ Non-negotiable; flag rather than work around:
   never an email, an account id, a token, a path or an amount of money that the
   sentence itself doesn't name. The app never uses a reset, and a click on an
   alert only opens the provider's own usage page, or this app's panel (the last
-  alert below). Alerts add no network
+  two kinds below). Alerts add no network
   destination, no file read of an agent's, no entitlement and no polling. The
   app writes one file of its own, `alerts.json`: which announcement was told to
   which account and when, as codes and without the sentence, and since when it
@@ -494,6 +494,20 @@ Non-negotiable; flag rather than work around:
   and counts as nothing; a click on it opens the panel at that account. It needs
   "Send alerts" and macOS's permission too. `alerts.json` then holds the codes of
   the sign-ins it came for, and keeps them, so that it never comes twice.
+
+  An account's limits (same amendment, extended 2026-12-31, user-directed): with
+  "Send alerts" on, three alerts more, each with a box of its own: a limit reaches the
+  person's Error percentage, one that was full (or that near) is available again, and
+  the weekly one is about to reset with much of it left. They name the account as above,
+  the limit, its percentage and its reset time, and at most that a saved reset for it is
+  there, from a list the app already has. They work on what the app has read anyway: no
+  request, file read, poll or prompt is made for them. "Available again" is handed to
+  macOS ahead of time, like a reminder, and comes with the app closed. The app takes
+  it back, while it runs, when a later reading contradicts it, the account can't be used
+  or isn't shown, or its box or "Send alerts" is off; a check that failed takes nothing
+  back. A click opens the panel at that limit. `alerts.json` then holds, for each limit
+  and only while alerts are on, the last percentage and reset time read and what was
+  told; turning alerts off, or deleting the account's data, deletes it.
 - Saved resets, asked for as Claude Code (amendment 2026-12-25, user-directed:
   "let's go ahead with posing as Claude Code"): Anthropic lists an account's
   saved limit resets only to Claude Code. For this ONE request, `GET

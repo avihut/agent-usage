@@ -191,6 +191,12 @@ have seen the reset: one that arrives while the app is closed is told, and its
 reminders set, the next time you open it. Nothing is told for an agent you hide
 (Settings → General → Harnesses).
 
+It can also tell you about the limits themselves, and each of these has its own box
+under **Send alerts**: a weekly or daily limit **runs low** (it reaches your Error
+percentage), a limit that was full is **available again**, and the weekly limit is
+**about to reset unused**, with 40% or more left. A Focus holds them back like any
+other app's.
+
 Alerts are off until you turn on **Send alerts** in Settings → General. Only a click
 of yours there makes macOS ask whether the app may send notifications. Say no, and
 everything else works as before; the app doesn't ask again by itself.
@@ -201,7 +207,9 @@ everything else works as before; the app doesn't ask again by itself.
   of the saved reset, how many there are, when they end, what they do or why they
   can't be used yet, and sometimes when the list was last checked. Once for each
   sign-in, that saved resets are on and have a risk, until you have seen the notice
-  about it; a click on that one opens the panel.
+  about it; a click on that one opens the panel. About a limit: its name, how much is
+  used or left, when it resets, and that you have a saved reset for it, if the last
+  list says so. A click opens the panel at that limit.
 - **What it never says.** Your email, an account id or the token; the
   announcement's sentence is passed on as Anthropic wrote it. Others may see your
   screen: these texts can stand on the lock screen, as macOS's own setting for
@@ -210,7 +218,8 @@ everything else works as before; the app doesn't ask again by itself.
   macOS ahead of time, so that they come with the app closed. Until then macOS
   keeps their text itself, and afterwards in Notification Center. The app, while it
   runs, takes back both when the reset is gone from the list or you turn "Show saved
-  resets" off. Turn "Send alerts" off and it takes back those still waiting; what
+  resets" off. "Available again" is handed over ahead of time too, while the limit is
+  full, and taken back when the limit turns out not to be free. Turn "Send alerts" off and it takes back those still waiting; what
   already stands in Notification Center stays until you clear it.
 - **What is kept.** One file, `alerts.json`, in the app's own Application
   Support folder. For announcements: which one was told to which account, as
@@ -219,7 +228,9 @@ everything else works as before; the app doesn't ask again by itself.
   and how many you were told of**, when that was, when
   the app first saw it and last checked the list, and which reminders were handed over
   and shown. For the notice about saved resets: the codes of the sign-ins an alert
-  came for. So a restart doesn't repeat anything. The file is kept while alerts are
+  came for. For limits, only while alerts are on: each limit's last percentage and
+  reset time, when it was read, and what you were told of it. So a restart doesn't
+  repeat anything. The file is kept while alerts are
   off too. Turn "Show saved resets" off, or delete the account's data, and that
   account's part is deleted, by the app, while it runs. Only the code that says the
   notice had its alert stays, so that it doesn't come a second time.
