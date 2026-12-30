@@ -116,7 +116,7 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
   character as before, byte for byte. `--snapshot` pins both beside each
   other, with an invented sign (`statusitem-logo*.png`), and every agent as it
   is really drawn (`statusitem-logo-agents*.png`). The run fails if a declared
-  logo can't be drawn.
+  logo isn't there or can't be read, not if it is drawn wrongly.
 
 ## Menu bar form, per account
 

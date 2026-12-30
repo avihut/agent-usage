@@ -5,7 +5,7 @@ import Foundation
 /// The files are the vendor's, byte for byte: scaled as a whole, never
 /// recoloured, faded or cut. A provider without one keeps its `menuBarGlyph`,
 /// and so does one whose files can't be used, so taking a logo out is only
-/// deleting its folder, its checksums and its `logo` declaration.
+/// deleting things (docs/HARNESSES.md, "Logos").
 public struct ProviderLogo: Sendable, Equatable {
     /// One of a thing for a light ground and one for a dark one, and never
     /// only half of it: a logo on one ground and a character on the other

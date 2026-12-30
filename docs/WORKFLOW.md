@@ -83,15 +83,16 @@ lists the full catalog, including the AX verification pair
   that aren't Swift source: token-shaped strings, signing identities,
   package/crate dependencies, the §10 HOST ALLOWLIST (every host `Sources`
   and `tui/src` name — a new host is a §10 amendment first, then a line
-  there), script↔mise-task pairing, and every check the merge ruleset
+  there), script↔mise-task pairing, the agents' logos matching their
+  checksums, and every check the merge ruleset
   record requires being a job some workflow defines (a required check
   nothing reports blocks every PR forever). The app scripts are zsh, which
   shellcheck cannot read (SC1071): `lint-shell` gives them `zsh -n` and
   shellcheck the hook scripts, which are bash for that reason (and
-  3.2-safe — macOS's own: no apostrophe inside a `${VAR:?message}`, 3.2
+  3.2-safe — macOS's own, so `lint-shell` has `/bin/bash` parse them: no apostrophe inside a `${VAR:?message}`, 3.2
   reads it as an unterminated quote — `test-hooks` caught that one).
   THE HOOK SCRIPTS HAVE TESTS: `scripts/test-hooks.sh` (`mise run
-  test-hooks`, 157 checks, in pre-push and the merge gate) drives every
+  test-hooks`, in pre-push and the merge gate) drives every
   script through its pass AND refusal paths in a throwaway repo under
   `.build/` — a new hook script or rule lands with its cases there. MERGE
   (squash-first since 2026-09-20): `daft.merge.style = squash` — a git

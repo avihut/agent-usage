@@ -374,19 +374,18 @@ succeeds it for Google's plans, and it stays metered for API-key use.
 
 - A VENDOR'S OWN LOGO IS OPTIONAL PROVIDER DATA (2026-12-25, user-directed:
   the app draws the agents' actual logos, the TUI and the command line keep
-  the characters). Gemini CLI and Antigravity CLI have one; Claude Code and
-  Codex keep their characters (2026-12-30, user-directed).
-  `UsageProvider.logo: ProviderLogo?` holds file names and nothing drawn; the
-  files belong in `Support/Logos/<provider id>/`, and
-  `bundle.sh` and `dist.sh` copy the SVGs there into the app, nothing else
+  the characters). Claude Code and Codex keep their characters in the app too
+  (2026-12-30, user-directed). `UsageProvider.logo: ProviderLogo?` holds file
+  names and nothing drawn; the files belong in `Support/Logos/<provider id>/`,
+  and `bundle.sh` and `dist.sh` copy the SVGs there into the app, nothing else
   that lies beside them and nothing a link leads to. The digest carries
   no logo: `HarnessLogos` (app) looks one up by provider id in its own bundle,
   so a client-mode app has them too. Nothing is ever fetched.
 - OFFICIAL FILES, UNCHANGED: scaled as a whole, never redrawn, recoloured,
   faded or cut. `HarnessStyle.accent` still colours charts, models and the
-  heatmap; a logo never seeds a colour. `Support/Logos/SHA256SUMS` has every
-  file's checksum, and `guard.sh` refuses a file that differs, is missing or
-  has none. They are their owners' and not under the MIT license
+  heatmap; a logo never seeds a colour. `guard.sh` holds `Support/Logos` to
+  its `SHA256SUMS`: no changed file, none more, none less, and no link. The files
+  are their owners' and not under the MIT license
   ([Support/Logos/README.md](../Support/Logos/README.md)).
 - WHOSE THEY ARE stands in Settings → General → About: one sentence about every
   agent (`AboutCard.ownersNote`, it names nobody), and a "Logo" row from the

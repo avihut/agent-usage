@@ -171,29 +171,29 @@ if hits=$("${grep_tree[@]}" -n 'savedResetsFrom' -- Sources tui/src ":!$switch")
         "$(cut -d: -f1,2 <<<"$hits")"
 fi
 
-# 10. The agents' logos are their owners' files, byte for byte: each has its
-#     checksum, and each checksum its file (docs/HARNESSES.md, "Logos"). The
-#     working tree counts what isn't tracked yet too: bundle.sh copies it.
+# 10. The agents' logos are their owners' files, byte for byte (docs/HARNESSES.md,
+#     "Logos"): the folder holds exactly what its SHA256SUMS lists. The working
+#     tree counts what isn't tracked yet too: bundle.sh copies it.
 logos=Support/Logos
-listing=(git ls-files --cached --others --exclude-standard)
-[ "${1:-}" = "--staged" ] && listing=(git ls-files --cached)
-sums=$(show "$logos/SHA256SUMS" 2>/dev/null || true)
-while read -r sum name; do
-    [ -n "$sum" ] || continue
-    if ! have=$(show "$logos/$name" 2>/dev/null | shasum -a 256); then
-        fail "$logos/$name has a checksum and isn't there"
-    elif [ "${have%% *}" != "$sum" ]; then
-        fail "$logos/$name is not the file its owner published" "its checksum differs from $logos/SHA256SUMS"
+listing=(git ls-files -z --cached --others --exclude-standard)
+[ "${1:-}" = "--staged" ] && listing=(git ls-files -z --cached)
+holds=$("${listing[@]}" -- "$logos" | while IFS= read -r -d '' file; do
+    case "$file" in ("$logos/README.md" | "$logos/SHA256SUMS") continue ;; esac
+    if [ "${1:-}" != "--staged" ]; then
+        if [ -L "$file" ]; then # bundle.sh leaves it out, whatever it leads to
+            printf 'a link  %s\n' "${file#"$logos/"}"
+            continue
+        fi
+        [ -e "$file" ] || continue # deleted, not staged yet
     fi
-done <<<"$sums"
-while IFS= read -r file; do
-    case "$file" in "" | "$logos/README.md" | "$logos/SHA256SUMS") continue ;; esac
-    show "$file" >/dev/null 2>&1 || continue # deleted, not staged yet
-    if ! awk '{ print $2 }' <<<"$sums" | grep -qxF "${file#"$logos/"}"; then
-        fail "$file has no checksum in $logos/SHA256SUMS" \
-            "only an owner's own, unchanged file belongs there"
-    fi
-done < <("${listing[@]}" -- "$logos")
+    printf '%s  %s\n' "$(show "$file" | shasum -a 256 | cut -d' ' -f1)" "${file#"$logos/"}"
+done | LC_ALL=C sort)
+lists=$({ show "$logos/SHA256SUMS" 2>/dev/null || true; } | sed '/^$/d' | LC_ALL=C sort)
+if [ "$holds" != "$lists" ]; then
+    fail "$logos doesn't hold what its SHA256SUMS lists: an owner's file stays as published, and comes and goes with its checksum" \
+        "$(LC_ALL=C comm -3 <(printf '%s\n' "$lists") <(printf '%s\n' "$holds") |
+            sed -e '/^[[:space:]]*$/d' -e $'s/^\t/holds  /' -e t -e 's/^/lists  /')"
+fi
 
 if [ "$failures" -gt 0 ]; then
     printf '\nguard: %d rule(s) tripped\n' "$failures" >&2
