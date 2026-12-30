@@ -282,7 +282,9 @@ lists the full catalog, including the AX verification pair
 - THAT IT RUNS ON macOS 15 is CI's to prove: its `oldest-macos` job takes the
   image `package-app` built and runs it there (`mise run test-app-runs --
   <dmg>`): both tools answer, and the app draws its panel from an invented
-  digest. The pictures are kept with the run for a week.
+  digest with every agent in it. A logo macOS 15 can't read fails the run; one
+  it draws wrongly doesn't, so LOOK at the pictures when a logo is new. They
+  are kept with the run for a week.
 - A plain `swift build`, and the command line package (`package-cli.sh`),
   still record 15.0: the first is never launched as an app, the second draws
   no window.
@@ -695,4 +697,5 @@ newer version is tagged, and the way to get it is another `mise run dist`.
   `CFBundleIconFile` points at it. Changing the mark = editing the renderer.
 - The agents' logos (`Support/Logos`, [HARNESSES.md](HARNESSES.md#logos)) go
   the same way, into `Contents/Resources/Logos`, before signing. Only the app
-  carries them: the command line package holds none.
+  carries them: `package-cli.sh` fails if its archive holds anything but its
+  three programs and the license.

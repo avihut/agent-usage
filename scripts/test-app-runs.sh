@@ -44,7 +44,10 @@ for tool in usaged usage-cli; do
     echo "ok: $tool runs ($says)"
 done
 
-python3 scripts/demo-digest.py "$work/demo.json"
+# Every agent, so that each logo the app has is drawn here. The app itself fails
+# the run if one can't be; that it is drawn RIGHT, only a look at the pictures
+# tells.
+python3 scripts/demo-digest.py --several --with-antigravity "$work/demo.json"
 within 120 "$programs/AgentUsage" --demo-digest "$work/demo.json" --snapshot "$pictures" -activityPeriod 7D ||
     fail "the app doesn't run, found a fault (named above), or didn't finish in two minutes (exit $?)"
 

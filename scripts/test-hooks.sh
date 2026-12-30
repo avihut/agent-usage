@@ -229,6 +229,54 @@ done
 git reset -q --hard "$base"
 git clean -qfd
 
+# The agents' logos: a file and its checksum come, stay and go together. The
+# "logo" is an invented one.
+logos=Support/Logos
+shelve_logo() {
+    mkdir -p "$logos/agent"
+    printf '<svg/>\n' >"$logos/agent/logo.svg"
+    printf 'whose they are\n' >"$logos/README.md"
+    (cd "$logos" && shasum -a 256 agent/logo.svg >SHA256SUMS)
+    git add -A
+}
+unshelve_logo() {
+    git reset -q --hard "$base"
+    git clean -qfd
+}
+logo_trips() { # logo_trips <words of the refusal>
+    git add -A
+    fails "$scripts/guard.sh"
+    grep -qF "$1" "$out"
+    fails "$scripts/guard.sh" --staged
+    grep -qF "$1" "$out"
+    unshelve_logo
+}
+shelve_logo
+passes "$scripts/guard.sh"
+passes "$scripts/guard.sh" --staged
+printf ' ' >>"$logos/agent/logo.svg"
+logo_trips "is not the file its owner published"
+shelve_logo
+printf '<svg></svg>\n' >"$logos/agent/another.svg"
+fails "$scripts/guard.sh" # not even staged yet
+passes "$scripts/guard.sh" --staged
+logo_trips "has no checksum"
+shelve_logo
+rm "$logos/agent/logo.svg"
+logo_trips "has a checksum and isn't there"
+shelve_logo
+rm "$logos/SHA256SUMS"
+logo_trips "has no checksum"
+# Taken out whole, it is fine again, before and after it is staged.
+shelve_logo
+git commit -qm 'chore: a logo'
+rm -r "$logos/agent"
+: >"$logos/SHA256SUMS"
+passes "$scripts/guard.sh"
+git add -A
+passes "$scripts/guard.sh" --staged
+unshelve_logo
+
 # --staged reads the INDEX: a violation staged and then fixed only in the
 # working tree is still what the commit would record.
 printf 'let beacon = "https://telemetry.example.com/collect"\n' >>Sources/UsageCore/Links.swift

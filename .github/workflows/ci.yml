@@ -174,7 +174,12 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: pictures-macos-15
-          path: pictures/panel-*.png
+          path: |
+            pictures/panel-*.png
+            pictures/about-*.png
+            pictures/accounts-cards-*.png
+            pictures/menubar-preview*.png
+            pictures/statusitem-*logo-*.png
           retention-days: 7
 
   # The one required status check. Fans in every job above and fails if any
