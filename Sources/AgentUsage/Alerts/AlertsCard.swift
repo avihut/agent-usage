@@ -10,6 +10,8 @@ struct AlertsCard: View {
     let announcer: String
     /// The accounts whose saved resets the app can ask for.
     let watches: [ResetWatch]
+    /// The person's Error percentage.
+    let errorPercent: Int
     /// To their switches.
     let onOpenAccounts: () -> Void
     /// Nil hides the offer: it opens at login already, or can't.
@@ -49,6 +51,17 @@ struct AlertsCard: View {
                     Button("Ask macOS") { Task { await desk.setOn(true) } }
                 }
             }
+            if !desk.isOn {
+                note("When you turn this on, macOS asks once whether \(app) may send notifications. Until then, only the panel tells you.")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(LimitAlert.allCases, id: \.self) { box($0) }
+            }
+            .disabled(!desk.isOn)
+            note(AlertsPhrasing.aboutLimits(app: app))
+            // These have no box: they come with the switch.
+            Divider()
+            Text("Limit resets").font(.callout.weight(.semibold))
             // One way to the switches, beside the first line that needs it.
             let toAccounts = watches.isEmpty ? nil : lines.first { $0.state != .on }?.text
             ForEach(lines, id: \.text) { line in
@@ -57,9 +70,6 @@ struct AlertsCard: View {
                 } else {
                     note(line.text)
                 }
-            }
-            if !desk.isOn {
-                note("When you turn this on, macOS asks once whether \(app) may send notifications. Until then, only the panel tells you.")
             }
             // No account, no news: the line above has said it.
             if watches.isEmpty {
@@ -79,6 +89,19 @@ struct AlertsCard: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await desk.readPermission() }
         }
+    }
+
+    private func box(_ alert: LimitAlert) -> some View {
+        let words = AlertsPhrasing.box(alert, errorPercent: errorPercent, app: app)
+        return Toggle(isOn: Binding(
+            get: { desk.limitAlerts.contains(alert) }, set: { on in Task { await desk.set(alert, on: on) } })
+        ) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(words.title)
+                note(words.detail)
+            }
+        }
+        .toggleStyle(.checkbox)
     }
 
     private func warning(_ text: String) -> some View {

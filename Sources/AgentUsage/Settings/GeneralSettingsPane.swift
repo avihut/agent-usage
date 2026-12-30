@@ -287,6 +287,7 @@ struct GeneralSettingsPane: View {
             if let announcer = registry.providers.lazy.compactMap(\.announcer).first {
                 AlertsCard(
                     desk: registry.alerts, announcer: announcer, watches: registry.resetWatches,
+                    errorPercent: criticalPercent,
                     onOpenAccounts: onOpenAccounts, onOpenAtLogin: openAtLogin)
             }
             SettingsCard("Activity") {
