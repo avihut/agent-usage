@@ -97,6 +97,10 @@ seam.
   a re-parse. `token-history.json` is not — it holds what deleted transcripts
   counted, and nothing can rebuild it (2026-12-24,
   [MEASUREMENT.md](MEASUREMENT.md) → Kept history).
+- An engine also remembers, in memory only, how far it read each transcript
+  that is growing (`LiveFiles`, 2026-12-27), so a scan reads the new lines and
+  not the file. Losing it costs one whole read per file, never a number
+  ([MEASUREMENT.md](MEASUREMENT.md) → Reading only what was appended).
 - THE TWO ARE SAVED TOGETHER (`KeptTokenHistoryStore.save`): history first,
   then the cache that no longer mentions the gone transcripts. A history that
   can't be saved leaves the cache alone too, and the next scan repeats.

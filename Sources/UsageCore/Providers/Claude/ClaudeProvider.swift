@@ -140,6 +140,8 @@ public struct ClaudeProvider: UsageProvider {
 /// cleanup. Strictly read-only (spec §10).
 public struct ClaudeActivitySource: LocalActivitySource {
     private let transcripts: TranscriptScanner
+    /// The transcripts that are growing, for the engine's own scans.
+    let live = LiveFiles<TranscriptScanner.TranscriptFold>()
     private let prompts: PromptHistoryScanner
     private let home: ClaudeHome
     private let root: URL
@@ -192,7 +194,7 @@ public struct ClaudeActivitySource: LocalActivitySource {
     public var watchDirectories: [URL] { [root] }
 
     public func scanTranscripts(now: Date) -> TranscriptScan {
-        transcripts.scan(now: now)
+        transcripts.scan(now: now, live: live)
     }
 
     public func scanTranscriptsReadOnly(now: Date) -> TranscriptScan {

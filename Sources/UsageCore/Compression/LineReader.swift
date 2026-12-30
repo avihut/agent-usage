@@ -15,7 +15,10 @@ final class LineReader: Sequence, IteratorProtocol {
     private static let plainChunkSize = 1 << 20
 
     private let maxLineBytes: Int
-    private var handle: FileHandle?
+    /// A plain file's bytes from an offset on, at most as many as asked, in
+    /// one read; none or nil at its end.
+    typealias Read = (_ offset: Int, _ count: Int) throws -> Data?
+    private var read: Read?
     private var decoder: ZstdDecoder?
     private(set) var failure: ZstdError?
     /// When set, a cancelled task's read ends at the next chunk with an
@@ -32,6 +35,22 @@ final class LineReader: Sequence, IteratorProtocol {
     private var skippingLongLine = false
     private var finished = false
 
+    // Where a plain file's next read can go on (`LiveFile`), counted in the
+    // lines' own bytes.
+
+    /// How many bytes before the last newline `tail` holds.
+    static let tailBytes = 4096
+    /// The byte after the last newline passed.
+    private(set) var lineEnd = 0
+    /// The byte after the last one read.
+    private(set) var end = 0
+    /// The bytes just before `lineEnd`; whole once the lines are over.
+    private(set) var tail = Data()
+    /// The line just given had no newline yet.
+    private(set) var isInOpenLine = false
+    /// The bytes just before the current chunk.
+    private var before = Data()
+
     /// Nil when the file can't be opened. `compressed` selects the zstd
     /// path; nothing is sniffed from the content.
     init?(
@@ -43,8 +62,30 @@ final class LineReader: Sequence, IteratorProtocol {
         if compressed {
             decoder = ZstdDecoder(source: ByteSource(handle: handle), limits: limits)
         } else {
-            self.handle = handle
+            read = { try Self.plainRead(handle, $0, $1) }
         }
+    }
+
+    /// Pooled per read, as in `ByteSource`.
+    static func plainRead(_ handle: FileHandle, _ offset: Int, _ count: Int) throws -> Data? {
+        try autoreleasepool {
+            try handle.seek(toOffset: UInt64(offset))
+            return try handle.read(upToCount: count)
+        }
+    }
+
+    /// A plain file from the byte after a newline on. `tail` is what stood
+    /// before it when it was read.
+    init(
+        goingOnAt offset: Int, after tail: Data, maxLineBytes: Int,
+        read: @escaping Read
+    ) {
+        self.maxLineBytes = maxLineBytes
+        self.read = read
+        self.tail = tail
+        before = tail
+        lineEnd = offset
+        end = offset
     }
 
     /// In-memory input (tests).
@@ -57,6 +98,7 @@ final class LineReader: Sequence, IteratorProtocol {
             decoder = ZstdDecoder(source: ByteSource(data: data), limits: limits)
         } else {
             chunk = [UInt8](data)
+            end = data.count
             finished = true
         }
     }
@@ -66,6 +108,7 @@ final class LineReader: Sequence, IteratorProtocol {
             if cursor < chunk.count {
                 if let newline = newlineIndex() {
                     defer { cursor = newline + 1 }
+                    lineEnd = end - chunk.count + newline + 1
                     if skippingLongLine {
                         skippingLongLine = false
                         continue
@@ -96,6 +139,7 @@ final class LineReader: Sequence, IteratorProtocol {
             if finished {
                 guard failure == nil, !skippingLongLine, !pending.isEmpty else { return nil }
                 defer { pending = [] }
+                isInOpenLine = true
                 return Data(pending)
             }
             refill()
@@ -113,7 +157,18 @@ final class LineReader: Sequence, IteratorProtocol {
         }
     }
 
+    /// Keeps the bytes before the last newline, and before the next chunk.
+    private func keepTail() {
+        let cut = lineEnd - (end - chunk.count)
+        func last(_ upTo: Int) -> Data {
+            Data((before + chunk[Swift.max(0, upTo - Self.tailBytes)..<upTo]).suffix(Self.tailBytes))
+        }
+        if cut > 0 { tail = last(cut) }
+        before = last(chunk.count)
+    }
+
     private func refill() {
+        if read != nil { keepTail() }
         chunk = []
         cursor = 0
         do throws(ZstdError) {
@@ -122,18 +177,26 @@ final class LineReader: Sequence, IteratorProtocol {
                 // Mutated in place: a local copy would share the decoder's
                 // window and copy it on every block.
                 if let bytes = try decoder?.next() { chunk = bytes } else { finished = true }
-            } else if let handle {
+            } else if let read {
+                // The bytes before it come along in the same read. An agent
+                // may rewrite its file between two of them, and what follows
+                // would then be another file's: a line lost, or one kept that
+                // is gone, with nothing to show for it later.
                 let data: Data?
                 do {
-                    // Pooled per read, as in `ByteSource`.
-                    data = try autoreleasepool { try handle.read(upToCount: Self.plainChunkSize) }
+                    data = try read(end - before.count, before.count + Self.plainChunkSize)
                 } catch {
                     throw .unreadable("read failed")
                 }
-                if let data, !data.isEmpty { chunk = [UInt8](data) } else { finished = true }
+                guard (data ?? Data()).prefix(before.count) == before else {
+                    throw .unreadable("changed while it was read")
+                }
+                chunk = [UInt8]((data ?? Data()).dropFirst(before.count))
+                finished = chunk.isEmpty
             } else {
                 finished = true
             }
+            end += chunk.count
         } catch {
             failure = error
             finished = true
