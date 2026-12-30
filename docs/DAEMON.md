@@ -621,7 +621,10 @@ about 20 coding agents at once, load averages of 200–380 on 10 cores.
 - THE OCTOBER LEFTOVERS. `ProcessSignals.ignoreBrokenPipes()` —
   `signal(SIGPIPE, SIG_IGN)` — first thing in usaged and the app (not the
   CLI, which should die quietly under `| head`): `SO_NOSIGPIPE` on the
-  control socket hadn't stopped the deaths, whose source was never found.
+  control socket hadn't stopped the deaths. The likely source, shown with a
+  small socket program and not with usaged itself: a client that left before
+  it was accepted, on whose connection the option can't be set (EINVAL) while
+  its line can still be read and answered.
   Both write stderr with the throwing `write(contentsOf:)`, so EPIPE is an
   error to drop rather than an exception. The control socket's server sets
   `SO_RCVTIMEO`/`SO_SNDTIMEO` (2 s) on every connection, so a client that
