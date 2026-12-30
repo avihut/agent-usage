@@ -96,5 +96,9 @@ struct HarnessPrivacyBlock: View {
                     line)
             }
         }
+        // Not something it reads: whose picture stands beside its name.
+        if let credit = HarnessLogos.credit(of: provider) {
+            infoRow(title("Logo"), credit)
+        }
     }
 }

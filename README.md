@@ -81,11 +81,12 @@ has shown you this. To turn it off: `agent-usage resets off`, or Settings →
 Accounts. [The risks](docs/PRIVACY.md#saved-resets-the-one-request-under-another-name)
 
 Unofficial and independent — not affiliated with, endorsed by or supported by
-Anthropic, OpenAI or Google. It reads your usage with your own local Claude
-Code sign-in (access token only; never stored, never logged) from an
-undocumented endpoint that may change without notice. It talks to four hosts
-and no others, carries no analytics and no telemetry, and meters Codex,
-Antigravity and Gemini CLI from their local files (Antigravity's plan limits
+Anthropic, OpenAI or Google. The agents' logos in the app belong to their
+owners and aren't covered by the MIT license. Agent Usage reads your usage with
+your own local Claude Code sign-in (access token only; never stored, never
+logged) from an undocumented endpoint that may change without notice. It talks
+to four hosts and no others, carries no analytics and no telemetry, and meters
+Codex, Antigravity and Gemini CLI from their local files (Antigravity's plan limits
 come from asking its own CLI, which uses its own sign-in —
 [what that does](docs/PRIVACY.md#antigravity-cli-local-transcripts-and-its-own-cli-for-the-limits)).
 Every destination, every file read

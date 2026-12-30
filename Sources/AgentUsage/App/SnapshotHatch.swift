@@ -14,7 +14,7 @@ import UsageCore
 @MainActor
 extension AppDelegate {
     /// The whole panel, as `panel-dark.png` / `panel-light.png`, and the two
-    /// settings cards that name an account (`accounts-cards-*`, `privacy-*`),
+    /// settings cards that name an account (`accounts-cards-*`, `about-*`),
     /// whose switches and fields ImageRenderer can't draw either. ImageRenderer
     /// leaves a ScrollView's content blank and the live popover closes the
     /// moment this app resigns active, so the real `UsagePanelView` is hosted
@@ -30,18 +30,14 @@ extension AppDelegate {
                 AccountsCard(registry: registry, harnessID: harness.id)
             }
         }
-        // Settings → General → About's inventory, one block a harness.
-        let privacy = VStack(alignment: .leading, spacing: 8) {
-            ForEach(registry.accountHarnesses, id: \.id) { harness in
-                HarnessPrivacyBlock(
-                    registry: registry, provider: harness, several: registry.accountHarnesses.count > 1)
-            }
-        }
+        // Settings → General → About, one block a harness.
+        let about = AboutCard(
+            store: registry.focusedStore, registry: registry, harnesses: registry.accountHarnesses)
         return stage("panel", UsagePanelView(
             registry: registry, onOpenSettings: { _ in }, onOpenSessions: { _ in },
             onOpenSession: { _, _ in }))
             + stage("accounts-cards", accounts.frame(width: 560, alignment: .leading).padding(14))
-            + stage("privacy", privacy.frame(width: 560, alignment: .leading).padding(14))
+            + stage("about", about.frame(width: 560, alignment: .leading).padding(14))
     }
 
     private static func stage(_ name: String, _ content: some View) -> [(name: String, window: NSWindow)] {

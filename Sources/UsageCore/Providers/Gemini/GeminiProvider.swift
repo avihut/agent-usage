@@ -18,6 +18,13 @@ public struct GeminiProvider: UsageProvider {
         planUpgrade: URL(string: "https://one.google.com/about/google-ai-plans"),
         usageSettings: nil)
     public let menuBarGlyph = "✦"
+    public let logo: ProviderLogo? = ProviderLogo(
+        windows: .init(light: "gemini-cli-icon_full-color.svg", dark: "gemini-cli-icon_full-color.svg"),
+        menuBar: .init(
+            files: .init(
+                light: "gemini-cli-icon_monotone_on_light.svg", dark: "gemini-cli-icon_monotone_on_dark.svg"),
+            side: 14),
+        credit: "The Gemini CLI icon is a brand feature of Google LLC. Gemini is a trademark of Google LLC.")
     /// Gemini blue #4285F4.
     public let accent = ProviderAccent(red: 0.259, green: 0.522, blue: 0.957)
     public let networkDestinations: [String] = []

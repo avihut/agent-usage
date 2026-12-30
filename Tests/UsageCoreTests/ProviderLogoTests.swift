@@ -34,11 +34,13 @@ struct ProviderLogoTests {
         }
     }
 
-    private static let pair = ProviderLogo(windows: .init(light: "on-light.svg", dark: "on-dark.svg"))
+    private static let pair = ProviderLogo(
+        windows: .init(light: "on-light.svg", dark: "on-dark.svg"), credit: "Somebody's.")
     private static let withBar = ProviderLogo(
         windows: .init(light: "logo.svg", dark: "logo.svg"),
-        menuBar: .init(files: .init(light: "black.svg", dark: "white.svg"), side: 14))
-    private static let single = ProviderLogo(windows: .init(light: "logo.svg", dark: "logo.svg"))
+        menuBar: .init(files: .init(light: "black.svg", dark: "white.svg"), side: 14), credit: "Somebody's.")
+    private static let single = ProviderLogo(
+        windows: .init(light: "logo.svg", dark: "logo.svg"), credit: "Somebody's.")
 
     /// What `Support/Logos` and the providers say about each other that isn't
     /// so: declared without a usable file, or a file nobody declares.
@@ -157,6 +159,15 @@ struct ProviderLogoTests {
         #expect(Self.mismatches(declared, in: root) == [])
         // The menu bar item is 22 points high: a larger logo would be cut.
         #expect(declared.values.compactMap(\.menuBar?.side).allSatisfy { (8...22).contains($0) })
+        // Somebody is named as the owner of each.
+        #expect(declared.values.allSatisfy { !$0.credit.isEmpty })
+        // The user's decision (2026-12-30): these two at most.
+        #expect(Set(declared.keys).isSubset(of: ["gemini", "antigravity"]))
+        // A file made for one ground stands on that one; its owner's name says which.
+        for files in declared.values.flatMap({ [$0.windows, $0.menuBar?.files].compactMap { $0 } }) {
+            #expect(!files.light.contains("on_dark") && !files.light.contains("reverse"))
+            #expect(!files.dark.contains("on_light"))
+        }
     }
 
     @Test("taking one logo out: its folder and its line, and the others stay")

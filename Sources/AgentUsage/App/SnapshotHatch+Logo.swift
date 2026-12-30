@@ -4,7 +4,7 @@ import UsageCore
 /// The status item's fixed pictures with a LOGO, for the set in
 /// `SnapshotHatch.swift`. The logo is nobody's: a square without one corner, so
 /// that a turned, cut or squeezed one shows. An agent with a character stands
-/// beside it in the same state.
+/// beside it in the same state. Last, the logos this app has.
 @MainActor
 extension AppDelegate {
     static func logoStatusItems() -> [(String, StatusItemRenderer.Model)] {
@@ -62,6 +62,18 @@ extension AppDelegate {
         for (index, item) in StatusItemRenderer.itemModels(for: split).enumerated() {
             cases.append(("logo-item-\(index)", item.model))
         }
+        // Every agent as this app draws it, with its own logo where it has one.
+        func agents(_ cells: [StatusItemRenderer.Cell], alarm: Bool = false) -> StatusItemRenderer.Model {
+            StatusItemRenderer.Model(groups: HarnessResolution.standardProviders().map { provider in
+                StatusItemRenderer.Model.Group(
+                    harnessID: provider.id, glyph: provider.menuBarGlyph, accent: HarnessStyle(provider).accent,
+                    logo: HarnessLogos.menuBar(of: provider.id), incident: alarm ? .major : nil,
+                    indicator: alarm, cells: cells)
+            }, expandsFocus: false)
+        }
+        cases.append(("logo-agents", agents([cell("A", read)])))
+        cases.append(("logo-agents-alarm", agents([cell("A", read)], alarm: true)))
+        cases.append(("logo-agents-old", agents([cell("A", read, stale: true)])))
         return cases
     }
 }

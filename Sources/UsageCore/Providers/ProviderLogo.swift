@@ -5,7 +5,7 @@ import Foundation
 /// The files are the vendor's, byte for byte: scaled as a whole, never
 /// recoloured, faded or cut. A provider without one keeps its `menuBarGlyph`,
 /// and so does one whose files can't be used, so taking a logo out is only
-/// deleting its folder and its `logo` line.
+/// deleting its folder, its checksums and its `logo` declaration.
 public struct ProviderLogo: Sendable, Equatable {
     /// One of a thing for a light ground and one for a dark one, and never
     /// only half of it: a logo on one ground and a character on the other
@@ -55,10 +55,13 @@ public struct ProviderLogo: Sendable, Equatable {
     /// What the menu bar item draws. Nil keeps the character there; the bar and
     /// the windows are decided apart.
     public let menuBar: MenuBar?
+    /// Whose logo it is, in a sentence for Settings → General → About.
+    public let credit: String
 
-    public init(windows: Files, menuBar: MenuBar? = nil) {
+    public init(windows: Files, menuBar: MenuBar? = nil, credit: String) {
         self.windows = windows
         self.menuBar = menuBar
+        self.credit = credit
     }
 
     /// Both files' bytes, or nil if either isn't there or can't be used.

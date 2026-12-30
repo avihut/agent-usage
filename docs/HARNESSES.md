@@ -374,15 +374,23 @@ succeeds it for Google's plans, and it stays metered for API-key use.
 
 - A VENDOR'S OWN LOGO IS OPTIONAL PROVIDER DATA (2026-12-25, user-directed:
   the app draws the agents' actual logos, the TUI and the command line keep
-  the characters). `UsageProvider.logo: ProviderLogo?` holds file names and
-  nothing drawn; the files belong in `Support/Logos/<provider id>/`, and
+  the characters). Gemini CLI and Antigravity CLI have one; Claude Code and
+  Codex keep their characters (2026-12-30, user-directed).
+  `UsageProvider.logo: ProviderLogo?` holds file names and nothing drawn; the
+  files belong in `Support/Logos/<provider id>/`, and
   `bundle.sh` and `dist.sh` copy the SVGs there into the app, nothing else
   that lies beside them and nothing a link leads to. The digest carries
   no logo: `HarnessLogos` (app) looks one up by provider id in its own bundle,
   so a client-mode app has them too. Nothing is ever fetched.
 - OFFICIAL FILES, UNCHANGED: scaled as a whole, never redrawn, recoloured,
   faded or cut. `HarnessStyle.accent` still colours charts, models and the
-  heatmap; a logo never seeds a colour.
+  heatmap; a logo never seeds a colour. `Support/Logos/SHA256SUMS` has every
+  file's checksum, and `guard.sh` refuses a file that differs, is missing or
+  has none. They are their owners' and not under the MIT license
+  ([Support/Logos/README.md](../Support/Logos/README.md)).
+- WHOSE THEY ARE stands in Settings → General → About: one sentence about every
+  agent (`AboutCard.ownersNote`, it names nobody), and a "Logo" row from the
+  provider's own file (`ProviderLogo.credit`) while its logo is drawn.
 - WHOLE OR NOT AT ALL: with no logo declared, no folder, or either file of a
   pair (light ground, dark ground) missing or unusable, that agent draws its
   character where that pair would stand, through the code that always drew it.
@@ -407,9 +415,11 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   item can't tint a logo the way it inks its digits, so what the character
   says by changing stands beside it: UI.md, "A logo in the menu bar".
 - TAKING ONE OUT is one small commit, because a company may ask for it: delete
-  its folder and its provider's `logo` line. Out of the bar alone: its two
-  files and the `menuBar` part of that line. `ProviderLogoTests` fails on half
-  of it: a declared file that isn't there, or a file nobody declares.
+  its folder, its lines in `SHA256SUMS` and in the README there, and its
+  provider's `logo` declaration; the credit goes with it. Out of the bar alone:
+  the `menuBar` part of the declaration, and the files that only it named.
+  `ProviderLogoTests` and `guard.sh` fail on half of it: a declared file that
+  isn't there, a file nobody declares, a file or a checksum alone.
 
 ## Codex (v0.27.0)
 

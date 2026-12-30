@@ -30,7 +30,7 @@ public protocol UsageProvider: Sendable {
     /// The one-character mark drawn ahead of the menu bar digits — vendor
     /// identity ("✳︎" for Claude), not app branding.
     var menuBarGlyph: String { get }
-    /// The vendor's own logo, where the app may carry it: it stands in the
+    /// The vendor's own logo, where the app has it: it stands in the
     /// app's windows, and in the menu bar if it names files for that, instead
     /// of `menuBarGlyph`. The digest, the command line and the terminal view
     /// keep the character. Nil = the character everywhere.

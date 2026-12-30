@@ -24,6 +24,16 @@ public struct AntigravityProvider: UsageProvider {
         planUpgrade: URL(string: "https://one.google.com/about/google-ai-plans"),
         usageSettings: nil)
     public let menuBarGlyph = "∩"
+    /// The one-colour files in the windows too: macOS draws the full-colour
+    /// one wrongly (it is made of blurs, `ProviderLogo.isUsable`). Their margin is
+    /// wider than other logos', hence the larger side in the bar.
+    public let logo: ProviderLogo? = ProviderLogo(
+        windows: .init(light: "antigravity-symbol-one-color.svg", dark: "antigravity-symbol-one-color-reverse.svg"),
+        menuBar: .init(
+            files: .init(
+                light: "antigravity-symbol-one-color.svg", dark: "antigravity-symbol-one-color-reverse.svg"),
+            side: 15),
+        credit: "The Antigravity icon is a brand feature of Google LLC.")
     /// Violet #A142F4 — clear of the other harnesses' accents and of the
     /// warning/critical colours (Antigravity's own brand colour could not be
     /// verified; user-chosen 2026-11-21).
