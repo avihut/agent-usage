@@ -109,9 +109,7 @@ struct ControlCommandWireTests {
 
         // Real threads, not tasks: 32 blocking connects on the cooperative
         // pool would queue behind its few threads and never arrive at once.
-        // They are served one by one over the main actor, which other tests
-        // hold for seconds on a busy runner: only a real hang takes a minute.
-        let callers = 32, patience: TimeInterval = 60
+        let callers = 32
         let collected = OSAllocatedUnfairLock(initialState: [(answer: ControlExchange, after: TimeInterval)]())
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             let group = DispatchGroup()
@@ -119,7 +117,7 @@ struct ControlCommandWireTests {
                 group.enter()
                 Thread.detachNewThread {
                     let began = Date()
-                    let answer = ControlSocket.exchange(.status, to: url, timeout: patience)
+                    let answer = ControlSocket.exchange(.status, to: url, timeout: replyPatience)
                     let after = Date().timeIntervalSince(began)
                     collected.withLock { $0.append((answer, after)) }
                     group.leave()
@@ -144,8 +142,10 @@ struct ControlCommandWireTests {
             .appending(path: "ccp-\(String(UInt32.random(in: 0..<0xFFFFFF), radix: 36))")
             .appending(path: "control.sock")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        // The answer waits until the client has hung up.
+        let (hungUp, hangUp) = AsyncStream.makeStream(of: Void.self)
         let socket = ControlSocket(socketURL: url) { _ in
-            try? await Task.sleep(for: .milliseconds(300))
+            for await _ in hungUp {}
             return ControlReply(ok: true, message: "late")
         }
         try socket.start()
@@ -153,9 +153,10 @@ struct ControlCommandWireTests {
 
         let gaveUp = await Task.detached { ControlSocket.send(.status, to: url, timeout: 0.05) }.value
         #expect(gaveUp == nil)
-        // The host wrote that reply into a closed connection; it still serves.
-        try? await Task.sleep(for: .milliseconds(400))
-        let next = await Task.detached { ControlSocket.send(.status, to: url, timeout: 3) }.value
+        hangUp.finish()
+        // Served one by one, so the host has written the late reply into the
+        // closed connection before this one's turn comes.
+        let next = await Task.detached { ControlSocket.send(.status, to: url, timeout: replyPatience) }.value
         #expect(next == ControlReply(ok: true, message: "late"))
     }
 
@@ -170,12 +171,12 @@ struct ControlCommandWireTests {
         defer { socket.stop() }
 
         let reply = await Task.detached {
-            ControlSocket.sendLine(Data(#"{"bogus":{}}"#.utf8), to: url)
+            ControlSocket.sendLine(Data(#"{"bogus":{}}"#.utf8), to: url, timeout: replyPatience)
         }.value
         #expect(reply == ControlReply(ok: false, message: "unreadable command"))
 
         let known = await Task.detached {
-            ControlSocket.sendLine(Data(#"{"profilesChanged":{}}"#.utf8), to: url)
+            ControlSocket.sendLine(Data(#"{"profilesChanged":{}}"#.utf8), to: url, timeout: replyPatience)
         }.value
         #expect(known == ControlReply(ok: true, message: "handled"))
     }

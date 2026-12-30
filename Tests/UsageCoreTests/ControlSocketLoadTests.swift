@@ -65,17 +65,20 @@ struct ControlSocketLoadTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         #expect(ControlSocket.exchange(.status, to: url, timeout: 0.2) == .notListening)
 
+        // Late is after the first caller gave up, whenever that is.
+        let (gaveUp, giveUp) = AsyncStream.makeStream(of: Void.self)
         let socket = ControlSocket(socketURL: url) { _ in
-            try? await Task.sleep(for: .milliseconds(600))
+            for await _ in gaveUp {}
             return ControlReply(ok: true, message: "late")
         }
         try socket.start()
         defer { socket.stop() }
         let late = await Task.detached { ControlSocket.exchange(.status, to: url, timeout: 0.1) }.value
         #expect(late == .noAnswer)
-        // Generous: it queues behind the late one on a serial loop, and a
-        // slow runner stretches both handlers.
-        let patient = await Task.detached { ControlSocket.exchange(.status, to: url, timeout: 30) }.value
+        giveUp.finish()
+        let patient = await Task.detached {
+            ControlSocket.exchange(.status, to: url, timeout: replyPatience)
+        }.value
         #expect(patient == .reply(ControlReply(ok: true, message: "late")))
     }
 
