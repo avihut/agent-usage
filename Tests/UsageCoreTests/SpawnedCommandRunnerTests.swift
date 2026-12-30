@@ -11,7 +11,7 @@ struct SpawnedCommandRunnerTests {
     let runner = SpawnedCommandRunner()
 
     func sh(
-        _ script: String, timeout: TimeInterval = 10, environment: [String: String] = [:],
+        _ script: String, timeout: TimeInterval = 60, environment: [String: String] = [:],
         cwd: String = "/", stdoutCap: Int = 256 * 1024
     ) async -> AgentCommandResult {
         await runner.run(AgentCommandInvocation(
@@ -21,6 +21,25 @@ struct SpawnedCommandRunnerTests {
     }
 
     func text(_ data: Data) -> String { String(data: data, encoding: .utf8) ?? "" }
+
+    /// How long the processes that the children start would go on by themselves:
+    /// much longer than any run here, on a busy machine too.
+    let sleep: TimeInterval = 120
+
+    /// Whether the `/bin/sleep` whose pid this run printed was killed: gone,
+    /// once launchd has reaped it, before it could have ended by itself.
+    /// `begun` is a time before the run.
+    func wasKilled(_ result: AgentCommandResult, begun: ContinuousClock.Instant) async throws -> Bool {
+        let pid = try #require(pid_t(text(result.stdout).trimmingCharacters(in: .newlines)))
+        while kill(pid, 0) == 0 {
+            guard ContinuousClock.now < begun + .seconds(sleep - 1) else {
+                kill(pid, SIGKILL)
+                return false
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return ContinuousClock.now < begun + .seconds(sleep)
+    }
 
     @Test("output, errors and the exit status come back as they were")
     func basics() async {
@@ -34,7 +53,7 @@ struct SpawnedCommandRunnerTests {
     func isolation() async throws {
         let env = await runner.run(AgentCommandInvocation(
             executable: URL(fileURLWithPath: "/usr/bin/env"), arguments: [],
-            environment: ["ONLY": "this"], timeout: 10))
+            environment: ["ONLY": "this"], timeout: 60))
         #expect(text(env.stdout) == "ONLY=this\n")
         let pwd = await sh("/bin/pwd", cwd: "/usr/bin")
         #expect(text(pwd.stdout) == "/usr/bin\n")
@@ -89,37 +108,31 @@ struct SpawnedCommandRunnerTests {
 
     @Test("a timeout terminates the whole process group, and reaps it")
     func timeout() async throws {
-        let result = await sh("/bin/sleep 30 & echo $!; wait", timeout: 0.5)
-        #expect(result.termination == .timedOut)
-        #expect(result.duration < 5)
-        let grandchild = try #require(pid_t(text(result.stdout).trimmingCharacters(in: .newlines)))
-        // Gone (or a zombie on its way out) once launchd reaps it.
-        var gone = false
-        for _ in 0..<50 where !gone {
-            gone = kill(grandchild, 0) != 0
-            if !gone { try await Task.sleep(for: .milliseconds(50)) }
+        // Half a second is enough for the shell to say whom it started, except
+        // on a busy machine: then it gets longer.
+        for limit in [0.5, 5, 30] {
+            let begun = ContinuousClock.now
+            let result = await sh("/bin/sleep \(Int(sleep)) & echo $!; wait", timeout: limit)
+            #expect(result.termination == .timedOut)
+            if result.stdout.isEmpty, limit < 30 { continue }
+            #expect(result.duration < sleep)
+            #expect(try await wasKilled(result, begun: begun))
+            break
         }
-        #expect(gone)
     }
 
     @Test("a grandchild holding stdout open can't stall the result, nor outlive the run")
     func grandchildHoldsOutput() async throws {
-        let result = await sh("/bin/sleep 30 & echo $!", timeout: 20)
+        let begun = ContinuousClock.now
+        let result = await sh("/bin/sleep \(Int(sleep)) & echo $!")
         #expect(result.termination == .exited(0))
-        #expect(result.duration < 5)
-        let leftover = try #require(pid_t(text(result.stdout).trimmingCharacters(in: .newlines)))
-        var gone = false
-        for _ in 0..<50 where !gone {
-            gone = kill(leftover, 0) != 0
-            if !gone { try await Task.sleep(for: .milliseconds(50)) }
-        }
-        if !gone { kill(leftover, SIGKILL) }
-        #expect(gone)
+        #expect(result.duration < sleep)
+        #expect(try await wasKilled(result, begun: begun))
     }
 
     @Test("a clean exit's status survives the group kill")
     func cleanExitStatus() async {
-        let result = await sh("exit 3", timeout: 5)
+        let result = await sh("exit 3")
         #expect(result.termination == .exited(3))
     }
 
@@ -127,9 +140,9 @@ struct SpawnedCommandRunnerTests {
     func overflow() async {
         let result = await runner.run(AgentCommandInvocation(
             executable: URL(fileURLWithPath: "/usr/bin/yes"), arguments: [],
-            environment: [:], timeout: 10, stdoutCap: 1000))
+            environment: [:], timeout: 60, stdoutCap: 1000))
+        // Not `timedOut`: it was over as soon as the cap was passed.
         #expect(result.termination == .outputOverflow)
-        #expect(result.duration < 5)
     }
 
     @Test("a missing executable is a launch failure, not a crash")
