@@ -136,10 +136,10 @@ engine runs, and the app's launch claims it as it claims any other.
   0.103.0 `usage-cli daemon uninstall` run outside the bundle saved its
   opt-out where no engine reads it. A tool whose folder went away before it
   asked for its main bundle can't open them at all (Foundation crashes, seen
-  2026-12-26 while the app was being replaced), so both tools ask first thing
-  (`AppDefaults.isReachable`) and end: `usage-cli` with 27, `usaged` with 1,
-  and launchd starts it again. Never fall back to `.standard` there: an
-  opt-out would read as not set.
+  2026-12-26 while the app was being replaced). So both tools ask before they
+  read anything (`AppDefaults.isReachable`) and end if there is none:
+  `usage-cli` with 27, `usaged` with 1, and launchd starts the engine again.
+  Never fall back to `.standard` there: an opt-out would read as not set.
 - NO UPDATE CARD: outside an app bundle `Distribution.channel` is nil, so
   this engine never asks for the newest release. `brew upgrade` is the way.
 
