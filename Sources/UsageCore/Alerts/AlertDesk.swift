@@ -29,25 +29,33 @@ public protocol AlertDelivery: AnyObject {
 }
 
 /// Switch, memory and delivery around the rules (`ResetAlerts` for what is
-/// announced, `SavedResetAlerts` for an account's own list,
-/// `UnshownNoticeAlerts` for the notice that those are on). It lives in
+/// announced, `SavedResetAlerts` for an account's own list, `LimitAlerts` for
+/// its limits, `UnshownNoticeAlerts` for the notice that saved resets are on). It lives in
 /// the app's process and nowhere else: the engine only publishes what it
 /// knows, so a change of host can't tell anything twice.
 @MainActor
 @Observable
 public final class AlertDesk {
     public static let onKey = "alertsOn"
+    /// THE TWO CHOICES ABOUT LIMITS (2026-12-31). Whoever has alerts on before
+    /// there were any about limits: do these start by themselves?
+    nonisolated public static let limitsStartByThemselves = true
+    /// Does "available again" come with the app closed too?
+    nonisolated public static let freeComesWhenClosed = true
 
     /// The person's wish. It stands when macOS says no, so allowing it later
     /// in System Settings is enough.
     public private(set) var isOn: Bool
     public private(set) var permission: AlertPermission
+    /// The ticked boxes.
+    public private(set) var limitAlerts: Set<LimitAlert>
 
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let delivery: (any AlertDelivery)?
     @ObservationIgnored private let calendar: () -> Calendar
     @ObservationIgnored private let locale: Locale
+    @ObservationIgnored private let freeComesWhenClosed: Bool
     /// Since when the app has been open on a Mac that was awake. What was due
     /// before that came unseen, or not at all.
     @ObservationIgnored private var watchingSince: Date
@@ -78,8 +86,10 @@ public final class AlertDesk {
         let saved: SavedResetAlerts.Standing
         /// Nil as above.
         let unshown: Set<String>?
+        let limits: Set<String>
 
         func allows(_ id: String) -> Bool {
+            if LimitAlerts.isOurs(id) { return limits.contains(id) }
             if SavedResetAlerts.isOurs(id) { return saved.allows(id) }
             if let owners = UnshownNoticeAlerts.owners(in: id) {
                 return unshown.map { !$0.isDisjoint(with: owners) } ?? true
@@ -91,6 +101,8 @@ public final class AlertDesk {
     public init(
         defaults: UserDefaults, fileURL: URL, delivery: any AlertDelivery, startedAt: Date = Date(),
         calendar: @escaping () -> Calendar = { .current }, locale: Locale = .current,
+        limitsStartByThemselves: Bool = AlertDesk.limitsStartByThemselves,
+        freeComesWhenClosed: Bool = AlertDesk.freeComesWhenClosed,
         uptime: @escaping @MainActor (Date) -> TimeInterval = { _ in ProcessInfo.processInfo.systemUptime }
     ) {
         self.defaults = defaults
@@ -99,11 +111,18 @@ public final class AlertDesk {
         watchingSince = startedAt
         self.calendar = calendar
         self.locale = locale
+        self.freeComesWhenClosed = freeComesWhenClosed
         self.uptime = uptime
         lastCall = (startedAt, uptime(startedAt))
         isOn = defaults.bool(forKey: Self.onKey)
         mayHaveWaiting = defaults.bool(forKey: Self.onKey)
         permission = .unknown
+        // Decided once, for whoever had alerts on before: from then on the
+        // boxes are the person's.
+        if defaults.bool(forKey: Self.onKey) { Self.fillBoxes(limitsStartByThemselves, in: defaults) }
+        limitAlerts = Set(LimitAlert.allCases.filter {
+            defaults.object(forKey: Self.boxKey($0)) == nil || defaults.bool(forKey: Self.boxKey($0))
+        })
         // Missing or broken: told again rather than swallowed.
         if let data = try? Data(contentsOf: fileURL),
            let known = try? JSONDecoder().decode(AlertMemory.self, from: data) {
@@ -114,18 +133,40 @@ public final class AlertDesk {
 
     /// A picture of the card: reads no setting, writes nothing, sends nothing.
     /// What a demo, a snapshot and an unbundled run get.
-    public init(pictured isOn: Bool, permission: AlertPermission = .unknown) {
+    public init(
+        pictured isOn: Bool, permission: AlertPermission = .unknown,
+        limitAlerts: Set<LimitAlert> = Set(LimitAlert.allCases)
+    ) {
         defaults = nil
         fileURL = nil
         delivery = nil
         watchingSince = .distantPast
         calendar = { .current }
         locale = .current
+        freeComesWhenClosed = false
         uptime = { _ in 0 }
         lastCall = (.distantPast, 0)
         mayHaveWaiting = false
         self.isOn = isOn
         self.permission = permission
+        self.limitAlerts = limitAlerts
+    }
+
+    static func boxKey(_ alert: LimitAlert) -> String { "alerts.\(alert.rawValue)" }
+
+    /// Only boxes nobody has touched.
+    private static func fillBoxes(_ isTicked: Bool, in defaults: UserDefaults) {
+        for alert in LimitAlert.allCases where defaults.object(forKey: boxKey(alert)) == nil {
+            defaults.set(isTicked, forKey: boxKey(alert))
+        }
+    }
+
+    /// One of the boxes. It never asks macOS anything.
+    public func set(_ alert: LimitAlert, on isTicked: Bool, now: Date = Date()) async {
+        guard delivery != nil else { return }
+        if isTicked { limitAlerts.insert(alert) } else { limitAlerts.remove(alert) }
+        defaults?.set(isTicked, forKey: Self.boxKey(alert))
+        await tell(now: now)
     }
 
     /// Turning it on is the ONE place macOS's prompt can come from (§10).
@@ -133,6 +174,9 @@ public final class AlertDesk {
         guard let delivery else { return }
         isOn = on
         defaults?.set(on, forKey: Self.onKey)
+        // They were in front of the person as they turned it on.
+        if on, let defaults { Self.fillBoxes(true, in: defaults) }
+        followLimits(now: now)
         // Off too: whatever is there goes, also what the file lost track of.
         mayHaveWaiting = true
         if on { permission = await delivery.ask() }
@@ -155,7 +199,22 @@ public final class AlertDesk {
         // Off or refused too: an offer that ends meanwhile has still ended.
         memory.follow(accounts, now: now)
         memory.followSaved(accounts, now: now)
+        followLimits(now: now)
         await tell(now: now)
+    }
+
+    /// With alerts off nothing is kept of the limits, so turning them on is a
+    /// first look: what is true by then isn't told.
+    private func followLimits(now: Date) {
+        if isOn { memory.followLimits(accounts ?? [], now: now) } else { memory.limits = nil }
+    }
+
+    /// The app quits. What macOS holds stays with it, if that is to come with
+    /// the app closed.
+    public func close() {
+        guard !freeComesWhenClosed, isOn, let delivery else { return }
+        let ids = Set((memory.limits ?? []).compactMap { $0.free?.isGiven == true && $0.free?.isDone == false ? $0.free?.id : nil })
+        if !ids.isEmpty { delivery.cancel(ids) }
     }
 
     /// The person deletes the account's data: what was told of it goes too.
@@ -163,6 +222,7 @@ public final class AlertDesk {
         accounts?.removeAll { $0.key == account }
         memory.announcements.removeAll { $0.account == account }
         memory.lists.removeAll { $0.account == account }
+        memory.limits?.removeAll { $0.account == account }
         await tell(now: now)
     }
 
@@ -190,6 +250,7 @@ public final class AlertDesk {
             hasMore = false
             await save()
             await tellNews()
+            await tellLimits()
             await tellSaved()
             await tellUnshown()
             await takeBack()
@@ -224,6 +285,91 @@ public final class AlertDesk {
             // It may be gone from the panel by now.
             standing = nil
             await save()
+        }
+    }
+
+    /// What a limit has to tell. "Told twice beats not told" isn't true here: the
+    /// panel says it too. So whatever may not be sent now is over with.
+    private func tellLimits() async {
+        guard let delivery, isOn, let accounts else { return }
+        let news = LimitAlerts.news(for: accounts, told: memory, now: clock, calendar: calendar(), locale: locale)
+        guard !news.isEmpty || memory.hasLimitsToFree else { return }
+        let answer = await delivery.permission()
+        if answer != permission { permission = answer }
+        for item in news {
+            guard isOn else { return }
+            let isWanted = answer == .allowed && limitAlerts.contains(item.kind)
+            // Not taken by macOS: still true at the next look, and tried again.
+            if isWanted, (try? await delivery.post(item.alert)) == nil { continue }
+            let mark = AlertMemory.Mark(id: isWanted ? item.alert.id : nil)
+            memory.edit(limits: item.limits, of: item.account) {
+                switch item.kind {
+                case .runningLow: $0.low = mark
+                case .aboutToReset:
+                    $0.unused = mark
+                    if isWanted { $0.unusedWeeks = ($0.unusedWeeks ?? 0) + 1 }
+                case .availableAgain: break
+                }
+            }
+            standing = nil
+            await save()
+        }
+        guard isOn else { return }
+        await tellFree(delivery, accounts, isAllowed: answer == .allowed && limitAlerts.contains(.availableAgain))
+        await save()
+    }
+
+    /// "Available again" is handed to macOS while the limit is still full, like
+    /// the reminders of a saved reset (`remind`).
+    private func tellFree(_ delivery: any AlertDelivery, _ accounts: [AlertAccount], isAllowed: Bool) async {
+        let waiting = Dictionary(
+            await delivery.waiting().filter { LimitAlerts.isOurs($0.alert.id) }.map { ($0.alert.id, $0) },
+            uniquingKeysWith: { first, _ in first })
+        let now = clock
+        let plan = LimitAlerts.plan(for: accounts, told: memory, now: now, calendar: calendar(), locale: locale)
+        let due = plan.filter { $0.planned.at <= now }
+        let delivered = due.isEmpty ? [] : await delivery.delivered()
+        for item in due {
+            guard isOn else { return }
+            let id = item.planned.alert.id
+            let late = now.timeIntervalSince(item.planned.at)
+            if isAllowed, waiting[id] != nil, late < Self.macOSIsLate { continue }
+            let wasGiven = memory.limits?.contains { $0.account == item.account && $0.free?.id == id } ?? false
+            let hasCome = delivered.contains(id)
+                || (waiting[id] == nil && wasGiven && item.planned.at >= watchingSince)
+            let isTold = hasCome || (isAllowed && late < LimitAlerts.tooLateAfter)
+            if isTold, !hasCome, (try? await delivery.post(item.planned.alert)) == nil { continue }
+            memory.edit(limits: item.limits, of: item.account) {
+                $0.free?.isDone = true
+                $0.free?.id = isTold ? id : nil
+            }
+            standing = nil
+        }
+        let later = isAllowed ? plan.filter { $0.planned.at > now } : []
+        for item in later where waiting[item.planned.alert.id] != item.planned {
+            guard isOn else { return await takeBackWaiting(delivery) }
+            if waiting[item.planned.alert.id] != nil,
+               item.planned.at.timeIntervalSince(now) < Self.macOSIsLate { continue }
+            guard (try? await delivery.schedule(item.planned)) != nil else { continue }
+            mayHaveWaiting = true
+            memory.edit(limits: item.limits, of: item.account) {
+                $0.free?.isGiven = true
+                $0.free?.id = item.planned.alert.id
+            }
+        }
+        let wanted = Set((later + (isAllowed ? due : [])).map(\.planned.alert.id))
+        let stale = Set(waiting.keys).subtracting(wanted)
+        guard !stale.isEmpty else { return }
+        delivery.cancel(stale)
+        forgetGiven(stale)
+    }
+
+    /// What macOS doesn't hold any more was never handed over.
+    private func forgetGiven(_ ids: Set<String>) {
+        for index in (memory.limits ?? []).indices {
+            guard let free = memory.limits?[index].free, !free.isDone, let id = free.id, ids.contains(id) else { continue }
+            memory.limits?[index].free?.isGiven = false
+            memory.limits?[index].free?.id = nil
         }
     }
 
@@ -277,8 +423,12 @@ public final class AlertDesk {
     /// Macs sleep, restart and are switched off: what fell due is compared with
     /// what macOS still holds and what it shows.
     private func remind(_ delivery: any AlertDelivery, _ accounts: [AlertAccount]) async {
+        let held = await delivery.waiting()
+        // Their limits are forgotten, so `tellFree` had nothing to compare.
+        let forgotten = memory.hasLimitsToFree ? [] : held.map(\.alert.id).filter(LimitAlerts.isOurs)
+        if !forgotten.isEmpty { delivery.cancel(Set(forgotten)) }
         let waiting = Dictionary(
-            await delivery.waiting().filter { SavedResetAlerts.isOurs($0.alert.id) }.map { ($0.alert.id, $0) },
+            held.filter { SavedResetAlerts.isOurs($0.alert.id) }.map { ($0.alert.id, $0) },
             uniquingKeysWith: { first, _ in first })
         let now = clock
         let plan = SavedResetAlerts.plan(
@@ -321,7 +471,9 @@ public final class AlertDesk {
         cancel(Set(stale), delivery)
         // Not while a list is still to come, nor when they were forgotten as
         // they were being handed over: another round looks again.
-        if !memory.hasSavedResets, !hasScheduled, plan.standing.untouched.isEmpty { mayHaveWaiting = false }
+        if !memory.hasSavedResets, !hasScheduled, plan.standing.untouched.isEmpty, !memory.hasLimitsToFree {
+            mayHaveWaiting = false
+        }
     }
 
     /// How long macOS gets to deliver what is due.
@@ -331,8 +483,11 @@ public final class AlertDesk {
     /// stays told. Off, and nothing was ever handed over, macOS isn't touched.
     private func takeBackWaiting(_ delivery: any AlertDelivery) async {
         guard mayHaveWaiting || memory.lists.contains(where: { $0.resets.contains { !$0.given.isEmpty } })
+            || memory.hasLimitsToFree
         else { return }
-        cancel(Set(await delivery.waiting().map(\.alert.id).filter(SavedResetAlerts.isOurs)), delivery)
+        let waiting = Set(await delivery.waiting().map(\.alert.id).filter(Alert.isOurs))
+        cancel(waiting, delivery)
+        forgetGiven(waiting)
         for list in memory.lists.indices {
             for reset in memory.lists[list].resets.indices { memory.lists[list].resets[reset].given = [] }
         }
@@ -366,7 +521,7 @@ public final class AlertDesk {
             announced: ResetAlerts.standing(for: accounts),
             saved: SavedResetAlerts.plan(
                 for: accounts, told: memory, now: clock, calendar: calendar(), locale: locale).standing,
-            unshown: UnshownNoticeAlerts.standing(for: accounts))
+            unshown: UnshownNoticeAlerts.standing(for: accounts), limits: memory.limitIDs(of: accounts))
         guard allowed != standing else { return }
         standing = allowed
         let stale = await delivery.delivered().filter { !allowed.allows($0) }

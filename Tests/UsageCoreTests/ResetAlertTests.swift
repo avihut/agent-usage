@@ -108,19 +108,33 @@ struct ResetAlertTests {
 
         var file: URL { folder.appending(path: "alerts.json") }
 
-        init(isOn: Bool = true, startedAt: Date = .distantPast) {
+        private let calendar: Calendar
+        /// The two choices about limits, whatever the app's are.
+        private let choices: (startByThemselves: Bool, whenClosed: Bool)
+
+        init(
+            isOn: Bool = true, startedAt: Date = .distantPast, calendar: Calendar = ResetWorld.calendar,
+            choices: (startByThemselves: Bool, whenClosed: Bool) = (true, true)
+        ) {
             if isOn { settings.set(true, forKey: AlertDesk.onKey) }
-            desk = AlertDesk(
-                defaults: settings, fileURL: folder.appending(path: "alerts.json"), delivery: macOS,
-                startedAt: startedAt, calendar: { ResetWorld.calendar }, locale: ResetWorld.locale,
+            self.calendar = calendar
+            self.choices = choices
+            desk = Self.desk(settings, folder, macOS, startedAt, calendar, choices)
+        }
+
+        private static func desk(
+            _ settings: UserDefaults, _ folder: URL, _ macOS: Recorder, _ startedAt: Date, _ calendar: Calendar,
+            _ choices: (startByThemselves: Bool, whenClosed: Bool)
+        ) -> AlertDesk {
+            AlertDesk(
+                defaults: settings, fileURL: folder.appending(path: "alerts.json"),
+                delivery: macOS, startedAt: startedAt, calendar: { calendar }, locale: ResetWorld.locale,
+                limitsStartByThemselves: choices.startByThemselves, freeComesWhenClosed: choices.whenClosed,
                 uptime: { [macOS] in $0.timeIntervalSinceReferenceDate - macOS.asleep })
         }
 
         func restart(at date: Date = .distantPast) {
-            desk = AlertDesk(
-                defaults: settings, fileURL: file, delivery: macOS, startedAt: date,
-                calendar: { ResetWorld.calendar }, locale: ResetWorld.locale,
-                uptime: { [macOS] in $0.timeIntervalSinceReferenceDate - macOS.asleep })
+            desk = Self.desk(settings, folder, macOS, date, calendar, choices)
         }
 
         func close() {
@@ -486,6 +500,7 @@ struct ResetAlertTests {
         #expect(bench.macOS.asked == 0 && bench.macOS.shown.isEmpty)
         await bench.desk.setOn(true)
         #expect(bench.macOS.asked == 1 && bench.macOS.shown.count == 1)
+        #expect(bench.settings.bool(forKey: "alertsOn"))
         await bench.desk.setOn(false)
         await bench.desk.look(at: [account(["b"])])
         #expect(bench.macOS.shown.count == 1)
