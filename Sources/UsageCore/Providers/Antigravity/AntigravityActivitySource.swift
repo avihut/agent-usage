@@ -35,6 +35,9 @@ public struct AntigravityActivitySource: LocalActivitySource {
     /// probe all read it. Never `brain/`, whose step outputs and worktrees
     /// would swamp the probe.
     public var watchDirectories: [URL] { [tree.conversationsDirectory] }
+    /// The CLI holds a conversation's database open while it is on screen, and
+    /// its writes go to the `-wal`.
+    public var filesKeptOpen: (@Sendable () -> [URL])? { { [tree] in tree.conversationFiles() } }
     /// The newest conversation write, uncapped — not the shared capped
     /// mtime walk, which could miss the active conversation in a folder of
     /// thousands and so starve the quota probe, whose schedule reads this.
@@ -377,15 +380,19 @@ struct AntigravityHome: Sendable {
     /// The newest write among the conversation files — what tells a window
     /// that rolled while the CLI sat idle from one that was spent unseen.
     func newestConversationWrite() -> Date? {
-        let manager = FileManager.default
-        guard let names = try? manager.contentsOfDirectory(atPath: conversationsDirectory.path)
-        else { return nil }
-        return names.compactMap { name -> Date? in
-            guard name.hasSuffix(".db") || name.hasSuffix(".db-wal") else { return nil }
-            let attributes = try? manager.attributesOfItem(
-                atPath: conversationsDirectory.appending(path: name).path)
+        conversationFiles().compactMap { url -> Date? in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             return attributes?[.modificationDate] as? Date
         }.max()
+    }
+
+    /// Each conversation's database and its `-wal`. Not the `-shm`, which a
+    /// mere reader changes too.
+    func conversationFiles() -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: conversationsDirectory.path)) ?? []
+        return names
+            .filter { $0.hasSuffix(".db") || $0.hasSuffix(".db-wal") }
+            .map { conversationsDirectory.appending(path: $0) }
     }
 }
 

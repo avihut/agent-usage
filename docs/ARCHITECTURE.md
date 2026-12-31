@@ -88,8 +88,9 @@ seam.
   never reads absent activity as zero: `scanning` draws "scanning…".
   `StartupTrace` logs every stage to stderr.
 - Engine/Scheduler.swift is a one-shot Timer plus `NWPathMonitor`;
-  Engine/AgentActivityWatcher.swift is FSEvents. Both descended into core
-  with the engine — nothing schedules or watches from the app layer.
+  Engine/AgentActivityWatcher.swift is FSEvents, and
+  Engine/UsageEngine+OpenFiles.swift has the timer for what FSEvents doesn't
+  tell. All descended into core with the engine — nothing schedules or watches from the app layer.
 
 ## Storage: what is a cache and what is not
 
@@ -174,8 +175,8 @@ The poll rate follows actual Claude use instead of a fixed clock (supersedes
 spec §9's fixed interval). The "Refresh when active" setting (default 5 min)
 is the pace while Claude is in use; sustained quiet decays it ×2 after 15
 minutes, ×4 after an hour, ×8 after four hours, never slower than one poll
-per hour (or your chosen pace, when that's slower). Two signals snap it back: FSEvents on `~/.claude/projects` (Claude
-Code writing a transcript — this also polls immediately whenever the shown
+per hour (or your chosen pace, when that's slower). Two signals snap it back: a session being written (Claude
+Code writing a transcript, Codex or Antigravity adding to theirs — this also polls immediately whenever the shown
 data is older than the active pace, so re-engaging catches the meters up at
 once), and usage percentages rising between polls (which is how Claude
 app/web use gets noticed). An HTTP 429 pauses polling — 5 minutes,
@@ -222,7 +223,8 @@ button turns orange/red as manual clicks approach it.
   rounding between them); the panel's ⋯ menu keeps the 3/5/15 quick picks
   plus the current in-between value so its picker never shows empty. Evidence of use snaps it back: FSEvents on
   the provider's watch directories (`AgentActivityWatcher` — observational
-  only, never reads paths) is the push signal for the agent; percentages rising between
+  only, never reads paths) and the look at open files (next entry) are the push
+  signal for the agent; percentages rising between
   polls (`UsageMovement` — rises and fresh-window usage count, drops are
   resets) is the pull signal that catches Claude app/web use. A push signal
   also polls immediately when the shown data is older than the active
@@ -234,6 +236,34 @@ button turns orange/red as manual clicks approach it.
   success; automatic triggers sit backoff out, manual refresh may punch
   through. The scheduler timer is one-shot — every completed refresh (and
   every denied trigger) must leave a live timer behind.
+- FILES AN AGENT KEEPS OPEN ARE ASKED ONCE A MINUTE (`OpenFilesLook`,
+  2026-12-31). macOS reports a write when the file is CLOSED (tried: five
+  writes to an open file, no notice until it was closed). Codex keeps a
+  session's rollout open to its end, Antigravity its conversation's database,
+  so while they worked nothing was scanned and the pace decayed as if nobody
+  did: their limits came late, and "running low" with them. Now the engine
+  asks the files the source declares (`LocalActivitySource.filesKeptOpen`) for
+  their date, and a write nobody has counted goes where a notice goes,
+  `noteLocalAgentActivity`: pace, poll, scan, under the same 180 s and 60 s.
+  Claude Code closes its file after each write, so macOS reports it: it
+  declares nothing and gets no timer.
+  The rules, each with its test:
+  - A write counts once. One from before the engine's start or before macOS's
+    last notice is counted already, so the same write never brings a second
+    scan. The write's own date is the evidence, not the look's.
+  - The 2,000 newest files each minute, the whole folder after a notice (a
+    file came or went) and every ten minutes: Codex can continue a session of
+    any age, and says so by nothing but the write.
+  - Asked off the main actor at `EngineWork.heavy`. Nothing is opened.
+  - Not a kernel watch (`DispatchSource` on the file): it hears each write, but
+    needs an open file for each session, hears nothing of a resumed one
+    nobody watches yet, and goes deaf when a file is replaced.
+- WHO STARTS A SCAN: the engine's start, the first tick of a new UTC day, an
+  agent's write (macOS's notice, or the look above), and `scanNow` (the
+  Sessions window). Opening the panel starts one, within the same minute's
+  spacing, only while the app hosts the engine itself
+  (`UsageStore.scanActivity`); while the daemon does, it reads the saved scan
+  and asks the engine for none.
 - RESET STAMPS JITTER (v0.86.1): the API restates `resets_at` with
   sub-second noise on every poll — a fortnight of weekly stamps held no two
   byte-equal values (±0.5s around the true boundary). Every "did the window

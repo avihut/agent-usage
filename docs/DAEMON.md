@@ -50,7 +50,8 @@ became an embeddable core engine with thin faces in front of it.
 ## The pieces
 
 - **`UsageEngine`** (UsageCore/Engine/) — THE engine: refresh gate,
-  429 backoff, adaptive cadence, FSEvents watcher, transcript scans,
+  429 backoff, adaptive cadence, FSEvents watcher and the look at files an
+  agent keeps open (ARCHITECTURE.md), transcript scans,
   predictions, pricing, color-ledger seeding. Since v0.96.0 one instance
   per METERED HOME rather than per process, and everything a home does not
   own by itself — the status poller, the pricing service, the notice

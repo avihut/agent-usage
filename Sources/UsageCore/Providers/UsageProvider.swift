@@ -281,6 +281,11 @@ public protocol LocalActivitySource: Sendable {
     /// Directories whose writes mean "the agent is active right now" — the
     /// FSEvents signal that snaps the poll cadence back to the user's pace.
     var watchDirectories: [URL] { get }
+    /// Lists the files the agent keeps OPEN while it writes to them: macOS
+    /// reports a write only when the file is closed, so the engine asks these
+    /// for their date once a minute (`OpenFilesLook`). Called off-main. Nil,
+    /// the default, for an agent that closes its file after each write.
+    var filesKeptOpen: (@Sendable () -> [URL])? { get }
     /// Shown by the settings retention card ("~/.claude/projects").
     var displayPath: String { get }
     /// Every path the source reads, one privacy-card row each. Defaults to
@@ -334,6 +339,7 @@ public protocol LocalActivitySource: Sendable {
 }
 
 extension LocalActivitySource {
+    public var filesKeptOpen: (@Sendable () -> [URL])? { nil }
     public func cachedScan(now: Date) -> CachedScan? { nil }
     public var savedScanAt: Date? { nil }
     public var providesSessions: Bool { false }

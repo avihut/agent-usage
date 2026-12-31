@@ -451,6 +451,13 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   codex=bare openai keys); codex ships an EMPTY bundled table (live feed
   or "—", never stale hardcoded guesses). `scopedTag` now reads
   `scopedModelName` as data (the last label-parsing claude-ism).
+- A ROLLOUT STAYS OPEN (2026-12-31; openai/codex rust-v0.180.0,
+  `rollout/src/recorder.rs`): Codex opens the file at the session's first line,
+  or again to continue an old one, and closes it at the end. macOS reports
+  writes at the closing, so `CodexActivitySource` declares `filesKeptOpen`
+  and the engine asks for dates (ARCHITECTURE.md). Age is no filter: that
+  version compresses old rollouts only behind a switch that is off, so a plain
+  one of any age can go on.
 - COMPRESSED ROLLOUTS (2026-11-21, user-reported: the Codex heatmap in
   "All" showed two weeks). Codex compresses a rollout once it has gone 7
   days without a write — zstd level 3 into a `rollout-compress-*.tmp` in the
@@ -552,6 +559,11 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   the step log at `brain/<id>/.system_generated/logs/transcript.jsonl` is
   built directly: every walker skips hidden directories, and walking
   `brain/` would wander its worktrees (which hold decoy transcripts).
+- THE DATABASE STAYS OPEN while its conversation is on screen, and its writes
+  go to the `-wal`: `filesKeptOpen` lists `.db` and `.db-wal`, whose dates the
+  engine asks once a minute (ARCHITECTURE.md). Never the `-shm`, which a mere
+  reader changes. The quota run doesn't touch `conversations/`, so it never
+  counts as use.
 - TOKENS (`AntigravityActivitySource`): a row is a call when it states a
   `model` and both `input_tokens` (uncached) and `output_tokens` (thinking
   included); `cache_read_tokens` is cache read, cache creation 0. Verified
