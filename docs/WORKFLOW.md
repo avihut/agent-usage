@@ -158,8 +158,9 @@ lists the full catalog, including the AX verification pair
   open for all of a person's programs together. Several test runs at once used
   them up, the service didn't recover by itself, and no app on that Mac could
   save a setting. Symptom to recognize: "the setting couldn't be saved" in tests
-  that have nothing to do with your change; `lsof -p $(pgrep -x -U $UID cfprefsd)`
-  shows the folder about 500 times. A call `MemorySettings` has no answer to
+  that have nothing to do with your change;
+  `lsof -p $(pgrep -U $UID -f '^/usr/sbin/cfprefsd agent')` shows the folder about
+  500 times (a plain `pgrep cfprefsd` finds an iOS simulator's own service too). A call `MemorySettings` has no answer to
   fails the test: give it one, and add it to `MemorySettingsTests`, the only file
   that meets the real service, under one fixed name. swiftlint holds it. Still,
   start one full test run at a time.
