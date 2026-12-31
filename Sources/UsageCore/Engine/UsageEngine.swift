@@ -110,9 +110,12 @@ public final class UsageEngine {
     private let windowLedger: WindowLedger
     private var gate: TriggerGate
     private let scheduler = Scheduler()
-    private var cadence: AdaptiveCadence
+    private(set) var cadence: AdaptiveCadence
     private var ledger: RequestLedger
     private var watcher: AgentActivityWatcher?
+    /// What the watcher can't hear (`UsageEngine+OpenFiles`).
+    var openFiles: OpenFilesLook
+    var openFilesTask: Task<Void, Never>?
     /// Reads "who is signed in" from the agent's own local record; nil when
     /// the provider declares none. A plain file read — never the Keychain,
     /// never the network (spec §10 amendment 2026-08-25).
@@ -146,7 +149,7 @@ public final class UsageEngine {
     /// scans race their MainActor assignments and can land stale-last), and
     /// a write that lands inside the spacing is owed a catch-up, never
     /// dropped.
-    private var scanThrottle = ActivityScanThrottle()
+    private(set) var scanThrottle = ActivityScanThrottle()
     private var catchUpTask: Task<Void, Never>?
     /// True once a scan has landed `sessions` — before that, an empty index
     /// means "not looked yet", not "no such session".
@@ -256,6 +259,7 @@ public final class UsageEngine {
         let interval = Self.activeInterval(from: defaults)
         self.activeInterval = interval
         self.cadence = AdaptiveCadence(activeInterval: interval, now: Date())
+        self.openFiles = OpenFilesLook(startedAt: Date())
         self.ceilingKey = StorageScope.scopedKey(
             "apiHourlyCeiling", providerID: provider.id, profileID: profileID)
         let storedCeiling = defaults.integer(forKey: ceilingKey)
@@ -286,6 +290,7 @@ public final class UsageEngine {
         ) { [weak self] in
             self?.noteLocalAgentActivity()
         }
+        watchOpenFiles()
         // Who is signed in, before anything scans or publishes: the first
         // scan's attribution must run against a timeline that already
         // includes the present.
@@ -391,6 +396,8 @@ public final class UsageEngine {
         presence?.flush()
         scheduler.stop()
         watcher = nil
+        openFilesTask?.cancel()
+        openFilesTask = nil
         catchUpTask?.cancel()
         catchUpTask = nil
         savedResetsRequest?.cancel()
@@ -655,20 +662,23 @@ public final class UsageEngine {
         publishState()
     }
 
-    /// The FSEvents watcher saw the agent write a transcript: snap the
+    /// The agent wrote a transcript, says macOS or (with `writtenAt`) the
+    /// look at the files it keeps open (`OpenFilesLook`): snap the
     /// cadence back to the active pace, and fetch now whenever the displayed
     /// data is older than that pace, so re-engaging always catches the meters
     /// up promptly — even when a background agent session kept the evidence
     /// warm the whole time.
-    func noteLocalAgentActivity() {
-        let now = Date()
-        onAgentActivity?(now)
-        cadence.noteActivity(at: now)
-        scanActivity() // transcripts changed; the heatmap follows (1/min throttle)
+    func noteLocalAgentActivity(writtenAt: Date? = nil, now: Date = Date()) {
+        // The write itself is the evidence: found late, it says nothing about now.
+        let write = writtenAt ?? now
+        openFiles.noteActivity(at: now, reported: writtenAt == nil)
+        onAgentActivity?(write)
+        cadence.noteActivity(at: write)
+        scanActivity(force: false, now: now) // transcripts changed; the heatmap follows (1/min throttle)
         guard !cadence.isBackingOff(now: now) else { return }
         let dataAge = state.snapshot.map { now.timeIntervalSince($0.fetchedAt) }
         if cadence.shouldPollOnActivity(dataAge: dataAge, now: now) {
-            refresh(.activity)
+            refresh(.activity, now: now)
         }
         // Whether or not that ran (it may be gate-denied), align the pending
         // fire with the now-active pace; a completed refresh reschedules again.

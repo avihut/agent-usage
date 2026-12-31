@@ -21,6 +21,12 @@ public struct CodexActivitySource: LocalActivitySource {
     }
 
     public var watchDirectories: [URL] { [root] }
+    /// Codex holds a session's rollout open until the session ends, and opens
+    /// an old one again to continue it, without a new file. A compressed one
+    /// no longer grows.
+    public var filesKeptOpen: (@Sendable () -> [URL])? {
+        { [root] in CodexRollouts.rolloutFiles(root: root).filter { !CodexRollouts.isCompressed($0) } }
+    }
     public var displayPath: String { "~/.codex/sessions" }
 
     public func scanTranscripts(now: Date) -> TranscriptScan {
