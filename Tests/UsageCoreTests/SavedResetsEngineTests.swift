@@ -11,7 +11,7 @@ import Testing
 struct SavedResetsEngineTests {
     @MainActor final class Rig {
         let root = FileManager.default.temporaryDirectory.appending(path: "resets-engine-\(UUID().uuidString)")
-        let suite = "resets-engine-\(UUID().uuidString)"
+        let settings = MemorySettings()
         let token = uniqueToken()
         let published = Box<LiveState?>(nil)
         /// What each digest said about the wait, in order.
@@ -67,7 +67,6 @@ struct SavedResetsEngineTests {
             try PromotionTests.record(email: email) { $0 = [:] }.write(to: home.identityFileURL)
         }
 
-        var settings: UserDefaults { UserDefaults(suiteName: suite)! }
         var switches: SavedResetsSwitch { SavedResetsSwitch(settings) }
 
         /// A click on the switch: on for that sign-in, or off for ours.
@@ -141,7 +140,6 @@ struct SavedResetsEngineTests {
         func teardown() {
             held.value?.letGo()
             engine?.shutdown()
-            UserDefaults().removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
 

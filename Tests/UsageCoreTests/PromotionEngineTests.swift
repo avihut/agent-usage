@@ -12,7 +12,6 @@ private let weekly = "Weekly · all models"
 struct PromotionEngineTests {
     @MainActor private final class Rig {
         let root = FileManager.default.temporaryDirectory.appending(path: "promo-engine-\(UUID().uuidString)")
-        let suite = "promo-engine-\(UUID().uuidString)"
         let token = uniqueToken()
         let published = Box<LiveState?>(nil)
         private(set) var engine: UsageEngine!
@@ -49,7 +48,7 @@ struct PromotionEngineTests {
                 provider: provider, profileID: "default",
                 services: ProviderServices(
                     provider: provider, bundleID: "com.test.promo", roots: roots, pollsStatus: false),
-                defaults: UserDefaults(suiteName: suite)!, bundleID: "com.test.promo", roots: roots,
+                defaults: MemorySettings(), bundleID: "com.test.promo", roots: roots,
                 host: .daemon, publish: { box.value = $0 })
         }
 
@@ -67,7 +66,6 @@ struct PromotionEngineTests {
 
         func teardown() {
             engine?.shutdown()
-            UserDefaults().removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
     }

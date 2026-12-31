@@ -15,9 +15,7 @@ struct SavedResetsSwitchTests {
     private let wait = SavedResetsSwitch.wait
 
     private func stored(_ body: (UserDefaults, SavedResetsSwitch) throws -> Void) rethrows {
-        let suite = "resets-switch-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
         try body(defaults, SavedResetsSwitch(defaults))
     }
 
@@ -128,12 +126,11 @@ struct SavedResetsSwitchTests {
 
     @Test("the settings are lost: both values go, so nobody is asked and the notice comes again")
     func settingsLost() {
-        let suite = "resets-switch-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = MemorySettings()
         let switches = SavedResetsSwitch(defaults)
         switches.turnOn(a, now: now)
         switches.turnOff(b, now: now)
-        defaults.removePersistentDomain(forName: suite)
+        defaults.loseEverything()
         #expect(switches.standing(of: a) == .notShown && switches.standing(of: b) == .notShown)
     }
 

@@ -11,7 +11,7 @@ import Testing
 ///     ANTIGRAVITY_LIVE_HOME=~/.gemini/antigravity-cli swift test --filter AntigravityLiveProbe
 ///
 /// With `ANTIGRAVITY_LIVE_DIGEST=<file>` it also runs a scratch host — temp
-/// storage roots, its own defaults suite, no socket, no status poll, no
+/// storage roots, settings in memory, no socket, no status poll, no
 /// network provider — and writes the digest it publishes there, for
 /// `usage-cli … --digest <file>` and the app's `--demo-digest`; with
 /// `ANTIGRAVITY_LIVE_QUOTA=1` beside it that host runs the real CLI's
@@ -95,9 +95,7 @@ struct AntigravityLiveProbeTests {
         let scratch = FileManager.default.temporaryDirectory
             .appending(path: "antigravity-host-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let suite = "antigravity-live-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
         let host = MeteringHost(
             providers: [AntigravityProvider(home: home)], defaults: defaults,
             configuration: MeteringHost.Configuration(

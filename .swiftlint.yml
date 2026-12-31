@@ -97,3 +97,11 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: "Only the app sends notifications, and only through AlertSender: macOS's prompt may come from the person's click on Send alerts and from nothing else — never from the daemon, the CLI, a test or a demo (spec §10, notifications amendment 2026-12-25)."
     severity: error
+  settings_on_disk:
+    name: "Settings on disk in a test"
+    included: "Tests/.*\\.swift"
+    excluded: "Tests/UsageCoreTests/MemorySettingsTests\\.swift"
+    regex: '(\bUserDefaults\s*(\.init\s*)?\(|\bUserDefaults\.standard\b|\bAppDefaults\.open\(|(?<!super)\.init\(suiteName:)'
+    excluded_match_kinds: [comment, doccomment]
+    message: "A test keeps its settings in MemorySettings. A real settings name leaves a file in the person's ~/Library/Preferences for good, and on 2026-12-31 our tests filled macOS's settings service with them: no app on that Mac could save a setting (docs/WORKFLOW.md, Settings in tests)."
+    severity: error

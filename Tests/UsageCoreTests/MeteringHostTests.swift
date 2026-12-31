@@ -13,8 +13,7 @@ struct MeteringHostTests {
         let root: URL
         let roots: StorageScope.Roots
         let userHome: URL
-        let defaults: UserDefaults
-        let suiteName: String
+        let defaults = MemorySettings()
         let standard: ClaudeHome
         let personal: ClaudeHome
         let tokens: [String: String]
@@ -27,8 +26,6 @@ struct MeteringHostTests {
                 support: root.appending(path: "support"), caches: root.appending(path: "caches"))
             userHome = root.appending(path: "home")
             try FileManager.default.createDirectory(at: userHome, withIntermediateDirectories: true)
-            suiteName = "metering-host-tests-\(UUID().uuidString)"
-            defaults = UserDefaults(suiteName: suiteName)!
             standard = ClaudeHome.standard(userHome: userHome)
             personal = ClaudeHome(directory: userHome.appending(path: ".claude-personal"), userHome: userHome)
             personalID = personal.profileID
@@ -127,7 +124,6 @@ struct MeteringHostTests {
         }
 
         func tearDown() {
-            defaults.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: root)
         }
     }

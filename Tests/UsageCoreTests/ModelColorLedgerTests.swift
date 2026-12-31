@@ -60,9 +60,7 @@ struct ModelColorLedgerTests {
 
     @Test("grow persists under the provider-scoped key and round-trips")
     func persistenceRoundTrip() throws {
-        let suite = "test.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
 
         let grown = ModelColorLedger.grow(
             [("claude-fable-5", "Fable"), ("claude-opus-5", "Opus")],
