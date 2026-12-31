@@ -29,6 +29,10 @@ and was too busy to answer in time (nothing was scanned either way), and
 reading of its activity (`activity`, `cost`, `models`, `model`, `sessions`
 and `session` without `--all`, `account`'s token fields, `get activity.*`)
 answers nothing rather than zero. 29: `resets on` or `resets off` couldn't be saved.
+27 can come from any command, `--version` and `state` too: the command couldn't
+reach its own folder as it started, because the app or the package is being
+replaced or was removed. Nothing was read, stdout is empty (with `--json` too),
+and stderr says so in one line.
 `--all-agents` keeps its own rules
 (a `partial` note, exit 20 while no member is counted); on a one-account
 Mac its view IS that account's, so 28 applies there too.
