@@ -258,7 +258,7 @@ struct StorageScopeTests {
     }
 }
 
-/// Temp support/caches roots plus an isolated UserDefaults suite.
+/// Temp support/caches roots plus settings in memory.
 /// `@unchecked`: `UserDefaults` is documented thread-safe (its class is
 /// not marked Sendable in the SDK); the lock test hands the fixture to a
 /// detached task that only ever calls `migrate()` on it.
@@ -266,8 +266,7 @@ private struct MigrationFixture: @unchecked Sendable {
     let root: URL
     let support: URL
     let caches: URL
-    let defaults: UserDefaults
-    private let suiteName: String
+    let defaults = MemorySettings()
 
     init() throws {
         root = FileManager.default.temporaryDirectory
@@ -276,8 +275,6 @@ private struct MigrationFixture: @unchecked Sendable {
         caches = root.appending(path: "caches")
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: caches, withIntermediateDirectories: true)
-        suiteName = "storage-scope-tests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName) ?? .standard
     }
 
     func migrate() {
@@ -300,6 +297,5 @@ private struct MigrationFixture: @unchecked Sendable {
 
     func tearDown() {
         try? FileManager.default.removeItem(at: root)
-        defaults.removePersistentDomain(forName: suiteName)
     }
 }

@@ -383,7 +383,7 @@ extension DeepQueryHistoryTests {
         // historyVerb (and any disk read) ever runs.
         let out = DeepQuery.run(
             noun: "history", arguments: ["session", "--provider", "codex"], digest: golden,
-            environment: [:], now: now)
+            environment: [:], now: now, profiles: [])
         #expect(out.exitCode == DeepQuery.exitWrongProvider)
     }
 }

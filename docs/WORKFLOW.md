@@ -148,6 +148,22 @@ lists the full catalog, including the AX verification pair
   the top. Symptom to recognize: a stray commit/tag/config whose author is
   a fixture identity.
 
+## Settings in tests
+
+- A TEST KEEPS ITS SETTINGS IN `MemorySettings`, never in
+  `UserDefaults(suiteName:)` (2026-12-31). A real name writes a file into the
+  person's own `~/Library/Preferences`; `removePersistentDomain` empties it and
+  leaves it there. While it works on such names, macOS's settings service
+  (`cfprefsd`) holds that folder open many times over, and it may have 512 files
+  open for all of a person's programs together. Several test runs at once used
+  them up, the service didn't recover by itself, and no app on that Mac could
+  save a setting. Symptom to recognize: "the setting couldn't be saved" in tests
+  that have nothing to do with your change; `lsof -p $(pgrep -x -U $UID cfprefsd)`
+  shows the folder about 500 times. A call `MemorySettings` has no answer to
+  fails the test: give it one, and add it to `MemorySettingsTests`, the only file
+  that meets the real service, under one fixed name. swiftlint holds it. Still,
+  start one full test run at a time.
+
 ## The release ritual
 
 - RELEASE RITUAL — a shipped feature or fix is NOT done until it is

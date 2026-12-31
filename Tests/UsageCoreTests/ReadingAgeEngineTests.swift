@@ -44,18 +44,16 @@ struct ReadingAgeEngineTests {
         try JSONEncoder().encode(samples).write(to: support.appending(path: "history.json"))
     }
 
-    /// The engine, what it publishes, its temp root (removed with its
-    /// defaults suite by `teardown`), and the sessions tree it reads.
+    /// The engine, what it publishes, its temp root (removed by
+    /// `teardown`), and the sessions tree it reads.
     private struct Rig {
         let engine: UsageEngine
         let published: Box<LiveState?>
         let root: URL
         let sessions: URL
-        let suite: String
 
         @MainActor func teardown() {
             engine.shutdown()
-            UserDefaults().removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
     }
@@ -70,16 +68,14 @@ struct ReadingAgeEngineTests {
         try history(in: StorageScope.supportDirectory(
             bundleID: "com.test.age", providerID: "codex", profileID: "default", roots: roots))
         let provider = CodexProvider(sessionsRoot: sessions)
-        let suite = "reading-age-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
         let published = Box<LiveState?>(nil)
         let engine = UsageEngine(
             provider: provider, profileID: "default",
             services: ProviderServices(
                 provider: provider, bundleID: "com.test.age", roots: roots, pollsStatus: false),
-            defaults: defaults, bundleID: "com.test.age", roots: roots, host: .daemon,
+            defaults: MemorySettings(), bundleID: "com.test.age", roots: roots, host: .daemon,
             publish: { published.value = $0 })
-        return Rig(engine: engine, published: published, root: root, sessions: sessions, suite: suite)
+        return Rig(engine: engine, published: published, root: root, sessions: sessions)
     }
 
     @Test("a fresh reading is forecast")

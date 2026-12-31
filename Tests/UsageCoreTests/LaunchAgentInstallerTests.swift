@@ -42,9 +42,7 @@ struct LaunchAgentInstallerTests {
     }
 
     @Test func aCopyThatCantStayRegistersNothing() throws {
-        let suite = "installer-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
         let translocated = URL(fileURLWithPath:
             "/private/var/folders/x/T/AppTranslocation/1/d/AgentUsage.app/Contents/MacOS/usaged")
         let asked: LaunchAgentInstaller.CommandRunner = { arguments in
@@ -95,9 +93,7 @@ struct LaunchAgentInstallerTests {
     // MARK: - Sticky opt-out flag
 
     @Test func autoInstallDefaultsToAllowed() throws {
-        let suite = "installer-tests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
 
         #expect(LaunchAgentInstaller.autoInstallAllowed(defaults: defaults))
         LaunchAgentInstaller.setAutoInstall(false, defaults: defaults)

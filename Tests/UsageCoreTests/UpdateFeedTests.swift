@@ -283,9 +283,7 @@ struct DistributionChannelTests {
             at: repo.appending(path: ".git"), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
 
-        let suite = "distchannel-defaults-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
 
         #expect(!Distribution.allowsSelfInstall(bundleURL: app, defaults: defaults))
         defaults.set(

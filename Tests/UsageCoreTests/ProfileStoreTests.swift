@@ -4,20 +4,9 @@ import Testing
 
 @Suite("Profile model and store")
 struct ProfileStoreTests {
-    private let suiteName = "profile-store-tests-\(UUID().uuidString)"
-
-    private func defaults() -> UserDefaults {
-        UserDefaults(suiteName: suiteName)!
-    }
-
-    private func tearDown(_ defaults: UserDefaults) {
-        defaults.removePersistentDomain(forName: suiteName)
-    }
-
     @Test("profiles round-trip through the defaults blob, homes as paths")
     func roundTrip() {
-        let defaults = defaults()
-        defer { tearDown(defaults) }
+        let defaults = MemorySettings()
         let added = Date(timeIntervalSince1970: 1_757_000_000)
         let personal = Profile(
             id: "c982130e", providerID: "claude", home: URL(filePath: "/Users/avihu/.claude-personal"),
@@ -74,8 +63,7 @@ struct ProfileStoreTests {
 
     @Test("an empty or corrupt blob loads as no profiles")
     func emptyLoad() {
-        let defaults = defaults()
-        defer { tearDown(defaults) }
+        let defaults = MemorySettings()
         #expect(ProfileStore.load(from: defaults).isEmpty)
         defaults.set(Data("not json".utf8), forKey: "meteringProfiles")
         #expect(ProfileStore.load(from: defaults).isEmpty)
@@ -83,8 +71,7 @@ struct ProfileStoreTests {
 
     @Test("the pin is stored and cleared")
     func pin() {
-        let defaults = defaults()
-        defer { tearDown(defaults) }
+        let defaults = MemorySettings()
         #expect(ProfileStore.pin(from: defaults) == nil)
         ProfileStore.setPin("c982130e", in: defaults)
         #expect(ProfileStore.pin(from: defaults) == "c982130e")

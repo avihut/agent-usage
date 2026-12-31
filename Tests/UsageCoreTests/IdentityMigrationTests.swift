@@ -10,8 +10,7 @@ struct IdentityMigrationTests {
     private final class Sandbox {
         let base: URL
         let roots: StorageScope.Roots
-        let defaults: UserDefaults
-        private let suite: String
+        let defaults = MemorySettings()
 
         init() throws {
             base = FileManager.default.temporaryDirectory
@@ -21,12 +20,9 @@ struct IdentityMigrationTests {
                 caches: base.appending(path: "Caches"))
             try FileManager.default.createDirectory(at: roots.support, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: roots.caches, withIntermediateDirectories: true)
-            suite = "identity-migration-tests-\(UUID().uuidString)"
-            defaults = try #require(UserDefaults(suiteName: suite))
         }
 
         deinit {
-            defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: base)
         }
 

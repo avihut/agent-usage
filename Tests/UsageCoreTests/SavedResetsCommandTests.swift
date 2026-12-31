@@ -9,9 +9,8 @@ import Testing
 struct SavedResetsCommandTests {
     private final class Rig {
         let root = FileManager.default.temporaryDirectory.appending(path: "resets-command-\(UUID().uuidString)")
-        let suite = "resets-command-\(UUID().uuidString)"
+        let defaults = MemorySettings()
         let now = DigestQueryTests.iso("2027-01-10T08:00:00Z")
-        var defaults: UserDefaults { UserDefaults(suiteName: suite)! }
         var switches: SavedResetsSwitch { SavedResetsSwitch(defaults) }
         var userHome: URL { root.appending(path: "home") }
         var roots: StorageScope.Roots {
@@ -51,7 +50,6 @@ struct SavedResetsCommandTests {
         }
 
         func teardown() {
-            UserDefaults().removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
     }

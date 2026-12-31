@@ -102,31 +102,29 @@ struct ResetAlertTests {
     @MainActor
     final class Bench {
         let folder = FileManager.default.temporaryDirectory.appending(path: "alerts-\(UUID().uuidString)")
-        let suite = "alerts-test-\(UUID().uuidString)"
+        let settings = MemorySettings()
         let macOS = Recorder()
         private(set) var desk: AlertDesk
 
         var file: URL { folder.appending(path: "alerts.json") }
 
         init(isOn: Bool = true, startedAt: Date = .distantPast) {
-            let defaults = UserDefaults(suiteName: suite)!
-            if isOn { defaults.set(true, forKey: AlertDesk.onKey) }
+            if isOn { settings.set(true, forKey: AlertDesk.onKey) }
             desk = AlertDesk(
-                defaults: defaults, fileURL: folder.appending(path: "alerts.json"), delivery: macOS,
+                defaults: settings, fileURL: folder.appending(path: "alerts.json"), delivery: macOS,
                 startedAt: startedAt, calendar: { ResetWorld.calendar }, locale: ResetWorld.locale,
                 uptime: { [macOS] in $0.timeIntervalSinceReferenceDate - macOS.asleep })
         }
 
         func restart(at date: Date = .distantPast) {
             desk = AlertDesk(
-                defaults: UserDefaults(suiteName: suite)!, fileURL: file, delivery: macOS, startedAt: date,
+                defaults: settings, fileURL: file, delivery: macOS, startedAt: date,
                 calendar: { ResetWorld.calendar }, locale: ResetWorld.locale,
                 uptime: { [macOS] in $0.timeIntervalSinceReferenceDate - macOS.asleep })
         }
 
         func close() {
             try? FileManager.default.removeItem(at: folder)
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         }
     }
 
@@ -491,7 +489,7 @@ struct ResetAlertTests {
         await bench.desk.setOn(false)
         await bench.desk.look(at: [account(["b"])])
         #expect(bench.macOS.shown.count == 1)
-        #expect(UserDefaults(suiteName: bench.suite)?.bool(forKey: "alertsOn") == false)
+        #expect(bench.settings.bool(forKey: "alertsOn") == false)
     }
 
     @Test("a refusal sends nothing and marks nothing as told", arguments: [

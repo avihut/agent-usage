@@ -15,8 +15,7 @@ struct MultiHarnessHostTests {
         let root: URL
         let roots: StorageScope.Roots
         let userHome: URL
-        let defaults: UserDefaults
-        let suiteName: String
+        let defaults = MemorySettings()
         let claudeHome: ClaudeHome
         let codexSessions: URL
         let geminiTmp: URL
@@ -29,8 +28,6 @@ struct MultiHarnessHostTests {
                 support: root.appending(path: "support"), caches: root.appending(path: "caches"))
             userHome = root.appending(path: "home")
             try FileManager.default.createDirectory(at: userHome, withIntermediateDirectories: true)
-            suiteName = "multi-harness-tests-\(UUID().uuidString)"
-            defaults = UserDefaults(suiteName: suiteName)!
             claudeHome = ClaudeHome.standard(userHome: userHome)
             codexSessions = userHome.appending(path: ".codex/sessions")
             geminiTmp = userHome.appending(path: ".gemini/tmp")
@@ -52,7 +49,7 @@ struct MultiHarnessHostTests {
         }
 
         var codex: CodexProvider { CodexProvider(sessionsRoot: codexSessions) }
-        var gemini: GeminiProvider { GeminiProvider(tmpRoot: geminiTmp) }
+        var gemini: GeminiProvider { GeminiProvider(tmpRoot: geminiTmp, dailyCap: 1000) }
         var antigravityHome: URL { userHome.appending(path: ".gemini/antigravity-cli") }
         /// Where the fixture's (fake) Antigravity CLI is installed, when it is.
         var agyBinary: URL { root.appending(path: "bin/agy") }
@@ -116,7 +113,6 @@ struct MultiHarnessHostTests {
         }
 
         func tearDown() {
-            defaults.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: root)
         }
     }

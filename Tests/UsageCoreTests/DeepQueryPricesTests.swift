@@ -347,12 +347,13 @@ extension DeepQueryPricesTests {
         // test must not depend on what some other app run left there.
         let plural = DeepQuery.run(
             noun: "prices", arguments: ["claude-sonnet-5", "--provider", "claude"],
-            digest: nil, environment: [:], now: Date())
+            digest: nil, environment: [:], now: Date(), profiles: [])
         #expect(plural.exitCode == DigestQuery.exitBadQuery)
         #expect(plural.note == "prices takes no selector — did you mean 'price claude-sonnet-5'?")
 
         let singular = DeepQuery.run(
-            noun: "price", arguments: ["--provider", "claude"], digest: nil, environment: [:], now: Date())
+            noun: "price", arguments: ["--provider", "claude"], digest: nil, environment: [:], now: Date(),
+            profiles: [])
         #expect(singular.exitCode == DigestQuery.exitBadQuery)
         #expect(singular.note == "price needs a selector — a model id")
     }
@@ -364,7 +365,8 @@ extension DeepQueryPricesTests {
     @Test func dispatcherRejectsNonClaudeProviderBeforeTouchingDisk() {
         for noun in ["prices", "price"] {
             let out = DeepQuery.run(
-                noun: noun, arguments: ["--provider", "codex"], digest: nil, environment: [:], now: Date())
+                noun: noun, arguments: ["--provider", "codex"], digest: nil, environment: [:], now: Date(),
+                profiles: [])
             #expect(out.exitCode == DeepQuery.exitWrongProvider)
         }
     }

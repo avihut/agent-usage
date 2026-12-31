@@ -524,14 +524,14 @@ struct DeepQuerySessionsCLITests {
     @Test("unknown noun is a bad query — never reaches dispatch")
     func unknownNounIsBadQuery() {
         let out = DeepQuerySessionsCLI.run(
-            noun: "bogus", arguments: [], digest: nil, now: DigestQueryTests.iso("2026-08-16T12:05:00Z"))
+            noun: "bogus", arguments: [], digest: nil, now: DigestQueryTests.iso("2026-08-16T12:05:00Z"), profiles: [])
         #expect(out.exitCode == 19)
     }
 
     @Test("'sessions' with no digest and no --all is exit 13 — the shortlist has nothing to read")
     func plainSessionsNoDigestIsThirteen() {
         let out = DeepQuerySessionsCLI.run(
-            noun: "sessions", arguments: [], digest: nil, now: DigestQueryTests.iso("2026-08-16T12:05:00Z"))
+            noun: "sessions", arguments: [], digest: nil, now: DigestQueryTests.iso("2026-08-16T12:05:00Z"), profiles: [])
         #expect(out.exitCode == 13)
     }
 
@@ -541,7 +541,7 @@ struct DeepQuerySessionsCLITests {
         let digest = staleDigest()
         let out = DeepQuerySessionsCLI.run(
             noun: "sessions", arguments: ["--all", "--max-age", "1s", "--provider", "not-a-real-provider"],
-            digest: digest, now: now)
+            digest: digest, now: now, profiles: [])
         // Reaches the wrong-provider exit (11) from INSIDE the scan
         // closure, proving the gate let it through — the pre-fix behavior
         // was exit 21 (stale) without the closure ever running.
@@ -553,7 +553,7 @@ struct DeepQuerySessionsCLITests {
         let now = DigestQueryTests.iso("2026-08-16T13:00:00Z")
         let digest = staleDigest()
         let out = DeepQuerySessionsCLI.run(
-            noun: "sessions", arguments: ["--max-age", "1s"], digest: digest, now: now)
+            noun: "sessions", arguments: ["--max-age", "1s"], digest: digest, now: now, profiles: [])
         #expect(out.exitCode == 21)
     }
 
@@ -565,7 +565,7 @@ struct DeepQuerySessionsCLITests {
             cost: nil, tokens: 0, prompts: 0, apiCalls: 0, modelColors: [])
         let digest = staleDigest(sessions: [card])
         let out = DeepQuerySessionsCLI.run(
-            noun: "session", arguments: ["aaaa1111", "--max-age", "1s"], digest: digest, now: now)
+            noun: "session", arguments: ["aaaa1111", "--max-age", "1s"], digest: digest, now: now, profiles: [])
         #expect(out.exitCode == 21)
     }
 
@@ -575,7 +575,7 @@ struct DeepQuerySessionsCLITests {
         let out = DeepQuerySessionsCLI.run(
             noun: "sessions",
             arguments: ["--all", "--max-age", "not-a-duration", "--provider", "not-a-real-provider"],
-            digest: staleDigest(), now: now)
+            digest: staleDigest(), now: now, profiles: [])
         #expect(out.exitCode == 19)
         #expect(out.note == "bad --max-age duration 'not-a-duration' — e.g. 90s, 5m, 2h, 7d")
     }
@@ -585,7 +585,7 @@ struct DeepQuerySessionsCLITests {
         let now = DigestQueryTests.iso("2026-08-16T13:00:00Z")
         for flag in ["--background", "--no-background"] {
             let out = DeepQuerySessionsCLI.run(
-                noun: "sessions", arguments: [flag], digest: staleDigest(), now: now)
+                noun: "sessions", arguments: [flag], digest: staleDigest(), now: now, profiles: [])
             #expect(out.exitCode == 19)
             #expect(out.note == "--background/--no-background need --all — the shortlist doesn't know a session's kind")
         }
@@ -600,14 +600,14 @@ struct DeepQuerySessionsCLITests {
         let digest = staleDigest(sessions: [card])
         // Without --all the shortlist answers this id directly.
         let shortlist = DeepQuerySessionsCLI.run(
-            noun: "session", arguments: ["aaaa1111"], digest: digest, now: now)
+            noun: "session", arguments: ["aaaa1111"], digest: digest, now: now, profiles: [])
         #expect(shortlist.exitCode == 0)
         // With --all the SAME id must go to the scan instead — proven
         // hermetically by the wrong-provider exit firing from inside the
         // scan closure, which a shortlist answer never reaches.
         let scanned = DeepQuerySessionsCLI.run(
             noun: "session", arguments: ["aaaa1111", "--all", "--provider", "not-a-real-provider"],
-            digest: digest, now: now)
+            digest: digest, now: now, profiles: [])
         #expect(scanned.exitCode == 11)
     }
 
@@ -623,7 +623,7 @@ struct DeepQuerySessionsCLITests {
         let digest = staleDigest(sessions: [card])
 
         let out = DeepQuerySessionsCLI.run(
-            noun: "session", arguments: ["nope", "--no-scan"], digest: digest, now: now)
+            noun: "session", arguments: ["nope", "--no-scan"], digest: digest, now: now, profiles: [])
         #expect(out.exitCode == 20)
         #expect(out.note == "no session matches 'nope' in the shortlist (≤8) — --no-scan forbids the transcript scan")
 
@@ -631,11 +631,11 @@ struct DeepQuerySessionsCLITests {
         // (issue #24); only --all does — proven by the scan closure's own
         // wrong-provider exit, which a digest-only answer never reaches.
         let plain = DeepQuerySessionsCLI.run(
-            noun: "session", arguments: ["nope", "--provider", "not-a-real-provider"], digest: digest, now: now)
+            noun: "session", arguments: ["nope", "--provider", "not-a-real-provider"], digest: digest, now: now, profiles: [])
         #expect(plain.exitCode == 20)
         let escalated = DeepQuerySessionsCLI.run(
             noun: "session", arguments: ["nope", "--all", "--provider", "not-a-real-provider"],
-            digest: digest, now: now)
+            digest: digest, now: now, profiles: [])
         #expect(escalated.exitCode == 11)
     }
 
@@ -643,7 +643,7 @@ struct DeepQuerySessionsCLITests {
     func noScanWithoutADigestIsNoDigest() {
         let out = DeepQuerySessionsCLI.run(
             noun: "session", arguments: ["aaaa1111", "--no-scan"], digest: nil,
-            now: DigestQueryTests.iso("2026-08-16T13:00:00Z"))
+            now: DigestQueryTests.iso("2026-08-16T13:00:00Z"), profiles: [])
         #expect(out.exitCode == 13)
         #expect(out.note == "no live-state digest — --no-scan forbids the transcript scan that would have answered")
     }
@@ -653,12 +653,12 @@ struct DeepQuerySessionsCLITests {
         let now = DigestQueryTests.iso("2026-08-16T13:00:00Z")
         for arguments in [["aaaa1111", "--all", "--no-scan"], ["aaaa1111", "--no-scan", "--all"]] {
             let out = DeepQuerySessionsCLI.run(
-                noun: "session", arguments: arguments, digest: staleDigest(), now: now)
+                noun: "session", arguments: arguments, digest: staleDigest(), now: now, profiles: [])
             #expect(out.exitCode == 19)
             #expect(out.note == "--no-scan and --all contradict — one forbids the transcript scan, the other demands it")
         }
         let plural = DeepQuerySessionsCLI.run(
-            noun: "sessions", arguments: ["--all", "--no-scan"], digest: staleDigest(), now: now)
+            noun: "sessions", arguments: ["--all", "--no-scan"], digest: staleDigest(), now: now, profiles: [])
         #expect(plural.exitCode == 19)
         #expect(plural.note == "--no-scan and --all contradict — one forbids the transcript scan, the other demands it")
     }
@@ -694,12 +694,12 @@ struct DeepQuerySessionsCLITests {
         let digest = staleDigest(sessions: [card])
 
         // Plural: a selector is a bad query (sessions takes none).
-        let plural = DeepQuerySessionsCLI.run(noun: "sessions", arguments: ["aaaa1111"], digest: digest, now: now)
+        let plural = DeepQuerySessionsCLI.run(noun: "sessions", arguments: ["aaaa1111"], digest: digest, now: now, profiles: [])
         #expect(plural.exitCode == 19)
 
         // Singular: the same token IS the selector, and resolves.
         let singular = DeepQuerySessionsCLI.run(
-            noun: "session", arguments: ["aaaa1111", "title"], digest: digest, now: now)
+            noun: "session", arguments: ["aaaa1111", "title"], digest: digest, now: now, profiles: [])
         #expect(singular.stdout == "Only Session")
     }
 
@@ -710,7 +710,7 @@ struct DeepQuerySessionsCLITests {
             id: "aaaa1111", title: "Raw Row", project: "proj", branch: "main", startedAt: now, end: now, activeSeconds: 30,
             cost: 0.5, tokens: 100, prompts: 2, apiCalls: 3, modelColors: [])
         let digest = staleDigest(sessions: [card])
-        let out = DeepQuerySessionsCLI.run(noun: "sessions", arguments: ["--raw", "--header"], digest: digest, now: now)
+        let out = DeepQuerySessionsCLI.run(noun: "sessions", arguments: ["--raw", "--header"], digest: digest, now: now, profiles: [])
         #expect(out.exitCode == 0)
         #expect(out.stdout.hasPrefix("id\ttitle\tproject\tbranch\tstarted\t"))
         #expect(out.stdout.contains("aaaa1111\tRaw Row\tproj\tmain\t"))
@@ -737,7 +737,7 @@ struct DeepQuerySessionsCLITests {
         let now = DigestQueryTests.iso("2026-08-16T12:05:00Z")
 
         let out = DeepQuerySessionsCLI.run(
-            noun: "sessions", arguments: ["--since", "2026-08-16", "--raw"], digest: digest, now: now)
+            noun: "sessions", arguments: ["--since", "2026-08-16", "--raw"], digest: digest, now: now, profiles: [])
         #expect(out.stdout.contains("kiri1"))
     }
 }

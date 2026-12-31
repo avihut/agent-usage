@@ -414,11 +414,11 @@ extension DeepQueryWindowsTests {
 extension DeepQueryWindowsTests {
     @Test func wrongProviderExits11ThroughTheDispatcher() {
         // Through `DeepQuery.run`, not `windowsVerb` directly — this is the
-        // dispatcher's own guard, and `--provider` wins over any stored
-        // default so the test never touches `UserDefaults.standard`.
+        // dispatcher's own guard. The accounts are handed in, so that none are
+        // read from the settings of whoever runs this.
         let out = DeepQuery.run(
             noun: "windows", arguments: ["session", "--provider", "codex"], digest: nil,
-            environment: [:], now: now)
+            environment: [:], now: now, profiles: [])
         #expect(out.exitCode == 11)
     }
 

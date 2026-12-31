@@ -89,9 +89,7 @@ struct HarnessRosterTests {
 
     @Test("the hidden set persists as plain strings a daemon can read")
     func hiddenDefaults() {
-        let suite = "harness-roster-tests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemorySettings()
 
         #expect(HarnessRoster.hidden(from: defaults).isEmpty)
         HarnessRoster.setHidden(["gemini", "codex"], in: defaults)
