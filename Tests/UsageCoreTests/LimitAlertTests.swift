@@ -20,8 +20,8 @@ struct LimitLife {
     var titles: [String] { macOS.shown.map(\.title) }
     var ahead: [Date] { macOS.held.values.map(\.at).sorted() }
 
-    init(isOn: Bool = true, choices: (startByThemselves: Bool, whenClosed: Bool) = (true, true)) {
-        bench = .init(isOn: isOn, calendar: Self.calendar, choices: choices)
+    init(isOn: Bool = true) {
+        bench = .init(isOn: isOn, calendar: Self.calendar)
     }
 
     static func weekly(_ percent: Int, end: Date? = end, projected: Int? = nil) -> AlertLimit {

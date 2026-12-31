@@ -194,8 +194,9 @@ reminders set, the next time you open it. Nothing is told for an agent you hide
 It can also tell you about the limits themselves, and each of these has its own box
 under **Send alerts**: a weekly or daily limit **runs low** (it reaches your Error
 percentage), a limit that was full is **available again**, and the weekly limit is
-**about to reset unused**, with 40% or more left. A Focus holds them back like any
-other app's.
+**about to reset unused**, with 40% or more left. These three start by themselves where
+"Send alerts" is on already; a box you untick stays unticked. A Focus holds them back
+like any other app's.
 
 Alerts are off until you turn on **Send alerts** in Settings → General. Only a click
 of yours there makes macOS ask whether the app may send notifications. Say no, and

@@ -503,8 +503,12 @@ alert.
     Limits of one account with the same reset share an alert.
   - A CLICK opens the limit's card at that account without choosing the account
     (`ProviderRegistry.peek`): once the panel closes, the person's own choice is back.
-  - TWO CHOICES are one constant each in `AlertDesk`: `limitsStartByThemselves` and
-    `freeComesWhenClosed`.
+  - THEY START BY THEMSELVES for whoever has alerts on already, because an alert nobody knows of
+    warns nobody: a box nobody has touched is ticked. One the person unticked stays so, over
+    restarts, updates and alerts turned off and on.
+  - "AVAILABLE AGAIN" COMES WITH THE APP CLOSED, because that is when nobody is looking at the
+    panel: quitting takes nothing back from macOS. The other two need a reading, so they come
+    only while the app is open.
 - VERIFY: never by running the app. The rules are tested in core (`ResetAlertTests`,
   `SavedResetAlertsTests`, `UnshownNoticeAlertsTests`, `ResetRemindersTests`, `LimitAlertTests`,
   `LimitAlertFreeTests`);

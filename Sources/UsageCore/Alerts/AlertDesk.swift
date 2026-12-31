@@ -37,17 +37,13 @@ public protocol AlertDelivery: AnyObject {
 @Observable
 public final class AlertDesk {
     public static let onKey = "alertsOn"
-    /// THE TWO CHOICES ABOUT LIMITS (2026-12-31). Whoever has alerts on before
-    /// there were any about limits: do these start by themselves?
-    nonisolated public static let limitsStartByThemselves = true
-    /// Does "available again" come with the app closed too?
-    nonisolated public static let freeComesWhenClosed = true
 
     /// The person's wish. It stands when macOS says no, so allowing it later
     /// in System Settings is enough.
     public private(set) var isOn: Bool
     public private(set) var permission: AlertPermission
-    /// The ticked boxes.
+    /// The ticked boxes. One nobody has touched is ticked, so whoever has alerts
+    /// on gets a new kind without doing anything; an unticked one stays unticked.
     public private(set) var limitAlerts: Set<LimitAlert>
 
     @ObservationIgnored private let defaults: UserDefaults?
@@ -55,7 +51,6 @@ public final class AlertDesk {
     @ObservationIgnored private let delivery: (any AlertDelivery)?
     @ObservationIgnored private let calendar: () -> Calendar
     @ObservationIgnored private let locale: Locale
-    @ObservationIgnored private let freeComesWhenClosed: Bool
     /// Since when the app has been open on a Mac that was awake. What was due
     /// before that came unseen, or not at all.
     @ObservationIgnored private var watchingSince: Date
@@ -101,8 +96,6 @@ public final class AlertDesk {
     public init(
         defaults: UserDefaults, fileURL: URL, delivery: any AlertDelivery, startedAt: Date = Date(),
         calendar: @escaping () -> Calendar = { .current }, locale: Locale = .current,
-        limitsStartByThemselves: Bool = AlertDesk.limitsStartByThemselves,
-        freeComesWhenClosed: Bool = AlertDesk.freeComesWhenClosed,
         uptime: @escaping @MainActor (Date) -> TimeInterval = { _ in ProcessInfo.processInfo.systemUptime }
     ) {
         self.defaults = defaults
@@ -111,15 +104,11 @@ public final class AlertDesk {
         watchingSince = startedAt
         self.calendar = calendar
         self.locale = locale
-        self.freeComesWhenClosed = freeComesWhenClosed
         self.uptime = uptime
         lastCall = (startedAt, uptime(startedAt))
         isOn = defaults.bool(forKey: Self.onKey)
         mayHaveWaiting = defaults.bool(forKey: Self.onKey)
         permission = .unknown
-        // Decided once, for whoever had alerts on before: from then on the
-        // boxes are the person's.
-        if defaults.bool(forKey: Self.onKey) { Self.fillBoxes(limitsStartByThemselves, in: defaults) }
         limitAlerts = Set(LimitAlert.allCases.filter {
             defaults.object(forKey: Self.boxKey($0)) == nil || defaults.bool(forKey: Self.boxKey($0))
         })
@@ -143,7 +132,6 @@ public final class AlertDesk {
         watchingSince = .distantPast
         calendar = { .current }
         locale = .current
-        freeComesWhenClosed = false
         uptime = { _ in 0 }
         lastCall = (.distantPast, 0)
         mayHaveWaiting = false
@@ -153,13 +141,6 @@ public final class AlertDesk {
     }
 
     static func boxKey(_ alert: LimitAlert) -> String { "alerts.\(alert.rawValue)" }
-
-    /// Only boxes nobody has touched.
-    private static func fillBoxes(_ isTicked: Bool, in defaults: UserDefaults) {
-        for alert in LimitAlert.allCases where defaults.object(forKey: boxKey(alert)) == nil {
-            defaults.set(isTicked, forKey: boxKey(alert))
-        }
-    }
 
     /// One of the boxes. It never asks macOS anything.
     public func set(_ alert: LimitAlert, on isTicked: Bool, now: Date = Date()) async {
@@ -174,8 +155,6 @@ public final class AlertDesk {
         guard let delivery else { return }
         isOn = on
         defaults?.set(on, forKey: Self.onKey)
-        // They were in front of the person as they turned it on.
-        if on, let defaults { Self.fillBoxes(true, in: defaults) }
         followLimits(now: now)
         // Off too: whatever is there goes, also what the file lost track of.
         mayHaveWaiting = true
@@ -207,14 +186,6 @@ public final class AlertDesk {
     /// first look: what is true by then isn't told.
     private func followLimits(now: Date) {
         if isOn { memory.followLimits(accounts ?? [], now: now) } else { memory.limits = nil }
-    }
-
-    /// The app quits. What macOS holds stays with it, if that is to come with
-    /// the app closed.
-    public func close() {
-        guard !freeComesWhenClosed, isOn, let delivery else { return }
-        let ids = Set((memory.limits ?? []).compactMap { $0.free?.isGiven == true && $0.free?.isDone == false ? $0.free?.id : nil })
-        if !ids.isEmpty { delivery.cancel(ids) }
     }
 
     /// The person deletes the account's data: what was told of it goes too.

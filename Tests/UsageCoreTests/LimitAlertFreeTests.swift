@@ -340,74 +340,84 @@ struct AboutToResetTests {
     }
 }
 
-@Suite("Limit alerts: choices, boxes and files")
+@Suite("Limit alerts: boxes, card and files")
 @MainActor
 struct LimitAlertDeskTests {
     typealias Life = LimitLife
 
-    @Test("choice 1 is A: they start by themselves for whoever has alerts on")
-    func choice1() { #expect(AlertDesk.limitsStartByThemselves) }
-
-    @Test("choice 2 is A: 'available again' comes with the app closed too")
-    func choice2() { #expect(AlertDesk.freeComesWhenClosed) }
-
-    @Test("choice 1, both ways: the boxes of somebody who has alerts on, and of somebody who turns them on")
-    func boxes() async {
-        for (starts, before) in [(true, Set(LimitAlert.allCases)), (false, [])] {
-            let on = Life(choices: (starts, true))
-            defer { on.close() }
-            #expect(on.bench.desk.limitAlerts == before)
-            // Decided once. After that the boxes are the person's.
-            await on.bench.desk.set(.runningLow, on: !starts)
-            on.bench.restart()
-            #expect(on.bench.desk.limitAlerts.contains(.runningLow) == !starts)
-            let off = Life(isOn: false, choices: (starts, true))
-            defer { off.close() }
-            #expect(off.bench.desk.limitAlerts == Set(LimitAlert.allCases))
-            await off.bench.desk.setOn(true)
-            off.bench.restart()
-            #expect(off.bench.desk.limitAlerts == Set(LimitAlert.allCases))
-        }
+    @Test("whoever has alerts on already gets all three without doing anything")
+    func startByThemselves() async {
+        let life = Life()
+        defer { life.close() }
+        // As an older version leaves it: alerts on, and nothing about boxes.
+        #expect(LimitAlert.allCases.allSatisfy { life.bench.settings.object(forKey: AlertDesk.boxKey($0)) == nil })
+        #expect(life.bench.desk.limitAlerts == Set(LimitAlert.allCases))
+        for hour in 14...16 { await life.read([Life.weekly(30)], at: "2027-03-18 \(hour):05") }
+        await life.read([Life.weekly(95)], at: "2027-03-18 17:00")
+        life.macOS.run(to: Life.end)
+        #expect(life.titles == [LimitWords.unusedTitle, "Limit running low", "Limit should be available again"])
     }
 
-    @Test("choice 2, both ways: what macOS keeps when the app quits")
-    func closing() async {
-        for (stays, count) in [(true, 1), (false, 0)] {
-            let life = Life(choices: (true, stays))
+    @Test("an unticked box stays so, over a restart and alerts turned off and on", arguments: LimitAlert.allCases)
+    func untickedStays(box: LimitAlert) async {
+        let life = Life()
+        defer { life.close() }
+        let rest = Set(LimitAlert.allCases).subtracting([box])
+        await life.bench.desk.set(box, on: false)
+        life.bench.restart()
+        #expect(life.bench.desk.limitAlerts == rest)
+        await life.bench.desk.setOn(false)
+        life.bench.restart()
+        #expect(life.bench.desk.limitAlerts == rest)
+        await life.bench.desk.setOn(true)
+        #expect(life.bench.desk.limitAlerts == rest)
+        life.bench.restart()
+        #expect(life.bench.desk.limitAlerts == rest)
+        // Only the person ticks it again.
+        await life.bench.desk.set(box, on: true)
+        life.bench.restart()
+        #expect(life.bench.desk.limitAlerts == Set(LimitAlert.allCases))
+    }
+
+    @Test("with alerts off the boxes are ticked, and turning alerts on keeps them so")
+    func tickedWhileOff() async {
+        let life = Life(isOn: false)
+        defer { life.close() }
+        #expect(life.bench.desk.limitAlerts == Set(LimitAlert.allCases))
+        await life.bench.desk.setOn(true)
+        life.bench.restart()
+        #expect(life.bench.desk.limitAlerts == Set(LimitAlert.allCases))
+    }
+
+    @Test("'available again' stays with macOS when the app quits, and isn't told twice when it opens again")
+    func closed() async {
+        for opensAgain in ["2027-03-19 14:00", "2027-03-19 15:10"] {
+            let life = Life()
             defer { life.close() }
             await life.read([Life.weekly(100)], at: "2027-03-18 12:00")
-            #expect(life.ahead.count == 1)
-            life.bench.desk.close()
-            #expect(life.ahead.count == count)
-            // Opened again, it is handed over again.
-            life.bench.restart(at: Life.at("2027-03-18 13:00"))
-            await life.read([Life.weekly(100)], at: "2027-03-18 13:00")
-            #expect(life.ahead.count == 1)
+            // Quitting takes nothing back: the desk is gone, macOS keeps it.
+            life.bench.restart(at: Life.at(opensAgain))
+            #expect(life.ahead == [Life.end])
+            let isFree = Life.at(opensAgain) > Life.end
+            await life.read(
+                [isFree ? Life.weekly(2, end: Life.end + Life.week) : Life.weekly(100)], at: opensAgain)
+            await life.read([Life.weekly(3, end: Life.end + Life.week)], at: "2027-03-19 15:30")
+            #expect(life.titles == ["Limit should be available again"])
+            #expect(life.macOS.handedOver == 1 && life.ahead.isEmpty)
         }
     }
 
-    @Test("the card says what is true of either choice, and follows the one the app is built with")
+    @Test("the card says which comes with the app closed, and which two only while it is open")
     func cardWords() {
         let app = "Agent Usage", closed = "Comes even while Agent Usage is closed."
-        let rest = " Each comes once per limit until it resets. They name the account and the limit, never your email."
-        func details(whenClosed: Bool) -> [String] {
-            LimitAlert.allCases.map {
-                AlertsPhrasing.box($0, errorPercent: 85, app: app, freeComesWhenClosed: whenClosed).detail
-            }
-        }
-        func about(whenClosed: Bool) -> String {
-            AlertsPhrasing.aboutLimits(app: app, freeComesWhenClosed: whenClosed)
-        }
-        #expect(details(whenClosed: true).map { $0.hasSuffix(closed) } == LimitAlert.allCases.map { $0 == .availableAgain })
-        #expect(about(whenClosed: true) == "The other two come while Agent Usage is open." + rest)
-        #expect(!details(whenClosed: false).contains { $0.contains("closed") })
-        #expect(about(whenClosed: false) == "All three come while Agent Usage is open." + rest)
-
-        // What the card shows is what the desk does.
-        let built = AlertDesk.freeComesWhenClosed
-        #expect(LimitAlert.allCases.map { AlertsPhrasing.box($0, errorPercent: 85, app: app).detail } == details(whenClosed: built))
-        #expect(AlertsPhrasing.aboutLimits(app: app) == about(whenClosed: built))
-        #expect(details(whenClosed: built)[0].contains("now 85%") && details(whenClosed: built)[2].contains("40% or more"))
+        let boxes = LimitAlert.allCases.map { AlertsPhrasing.box($0, errorPercent: 85, app: app) }
+        #expect(boxes.map { $0.detail.hasSuffix(closed) } == LimitAlert.allCases.map { $0 == .availableAgain })
+        #expect(boxes[0].detail.contains("now 85%") && boxes[2].detail.contains("40% or more"))
+        #expect(AlertsPhrasing.aboutLimits(app: app)
+            == "Running low and About to reset unused come while Agent Usage is open."
+            + " Each comes once per limit until it resets. They name the account and the limit, never your email.")
+        // By the names their boxes have.
+        #expect(AlertsPhrasing.aboutLimits(app: app).hasPrefix("\(boxes[0].title) and \(boxes[2].title) come"))
     }
 
     @Test("two accounts are told of apart")

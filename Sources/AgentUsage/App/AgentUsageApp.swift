@@ -27,8 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsKeyMonitor: Any?
     private var installedCopyWatch: InstalledCopyWatch?
 
-    func applicationWillTerminate(_ notification: Notification) { controller?.registry.alerts.close() }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         let bundleID = Bundle.main.bundleIdentifier ?? AppIdentity.bundleID
         // Before anything opens a file or reads a setting: an install that

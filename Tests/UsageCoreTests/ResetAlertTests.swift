@@ -109,32 +109,24 @@ struct ResetAlertTests {
         var file: URL { folder.appending(path: "alerts.json") }
 
         private let calendar: Calendar
-        /// The two choices about limits, whatever the app's are.
-        private let choices: (startByThemselves: Bool, whenClosed: Bool)
 
-        init(
-            isOn: Bool = true, startedAt: Date = .distantPast, calendar: Calendar = ResetWorld.calendar,
-            choices: (startByThemselves: Bool, whenClosed: Bool) = (true, true)
-        ) {
+        init(isOn: Bool = true, startedAt: Date = .distantPast, calendar: Calendar = ResetWorld.calendar) {
             if isOn { settings.set(true, forKey: AlertDesk.onKey) }
             self.calendar = calendar
-            self.choices = choices
-            desk = Self.desk(settings, folder, macOS, startedAt, calendar, choices)
+            desk = Self.desk(settings, folder, macOS, startedAt, calendar)
         }
 
         private static func desk(
-            _ settings: UserDefaults, _ folder: URL, _ macOS: Recorder, _ startedAt: Date, _ calendar: Calendar,
-            _ choices: (startByThemselves: Bool, whenClosed: Bool)
+            _ settings: UserDefaults, _ folder: URL, _ macOS: Recorder, _ startedAt: Date, _ calendar: Calendar
         ) -> AlertDesk {
             AlertDesk(
                 defaults: settings, fileURL: folder.appending(path: "alerts.json"),
                 delivery: macOS, startedAt: startedAt, calendar: { calendar }, locale: ResetWorld.locale,
-                limitsStartByThemselves: choices.startByThemselves, freeComesWhenClosed: choices.whenClosed,
                 uptime: { [macOS] in $0.timeIntervalSinceReferenceDate - macOS.asleep })
         }
 
         func restart(at date: Date = .distantPast) {
-            desk = Self.desk(settings, folder, macOS, date, calendar, choices)
+            desk = Self.desk(settings, folder, macOS, date, calendar)
         }
 
         func close() {

@@ -496,7 +496,8 @@ Non-negotiable; flag rather than work around:
   the sign-ins it came for, and keeps them, so that it never comes twice.
 
   An account's limits (same amendment, extended 2026-12-31, user-directed): with
-  "Send alerts" on, three alerts more, each with a box of its own: a limit reaches the
+  "Send alerts" on, three alerts more, each with a box of its own, ticked until the
+  person unticks it, also for whoever had alerts on before: a limit reaches the
   person's Error percentage, one that was full (or that near) is available again, and
   the weekly one is about to reset with much of it left. They name the account as above,
   the limit, its percentage and its reset time, and at most that a saved reset for it is

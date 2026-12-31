@@ -111,8 +111,7 @@ public enum AlertsPhrasing {
 
     /// The boxes under "Send alerts". What is true of one only stands there.
     public static func box(
-        _ alert: LimitAlert, errorPercent: Int, app: String,
-        freeComesWhenClosed: Bool = AlertDesk.freeComesWhenClosed
+        _ alert: LimitAlert, errorPercent: Int, app: String
     ) -> (title: String, detail: String) {
         switch alert {
         case .runningLow:
@@ -120,7 +119,7 @@ public enum AlertsPhrasing {
         case .availableAgain:
             ("Available again",
              "A limit that was full resets, or a weekly or daily one that was nearly full."
-                + (freeComesWhenClosed ? " Comes even while \(app) is closed." : ""))
+                + " Comes even while \(app) is closed.")
         case .aboutToReset:
             ("About to reset unused",
              "A day before the weekly limit resets, if \(100 - LimitAlerts.unusedPercent)% or more is left."
@@ -129,10 +128,8 @@ public enum AlertsPhrasing {
     }
 
     /// Below the boxes: when they come, then what is true of all three.
-    public static func aboutLimits(
-        app: String, freeComesWhenClosed: Bool = AlertDesk.freeComesWhenClosed
-    ) -> String {
-        (freeComesWhenClosed ? "The other two come" : "All three come") + " while \(app) is open."
+    public static func aboutLimits(app: String) -> String {
+        "Running low and About to reset unused come while \(app) is open."
             + " Each comes once per limit until it resets."
             + " They name the account and the limit, never your email."
     }
