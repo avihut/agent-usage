@@ -54,6 +54,9 @@ final class ProviderRegistry {
     @ObservationIgnored var onProfilesChange: (() -> Void)?
     /// A person's click outside the panel leads into it, at this account.
     @ObservationIgnored var onShowPanel: ((String) -> Void)?
+    /// Whether an account's activity is on the screen right now; the status
+    /// item's controller knows.
+    @ObservationIgnored var isInView: (String) -> Bool = { _ in false }
 
     /// macOS alerts, for this process (ProviderRegistry+Alerts).
     @ObservationIgnored private(set) lazy var alerts = Self.makeAlertDesk(
@@ -507,9 +510,11 @@ final class ProviderRegistry {
             // harnesses' standard accounts are all called `default` on disk —
             // asking by the storage id would hand every harness's face the
             // BUNDLED harness's section.
-            return .client(DigestClient(
+            let client = DigestClient(
                 profileID: profile.key, storageID: profile.id, provider: provider(for: profile), feed: feed,
-                bundleID: bundleID, scansLocally: !isDemo))
+                bundleID: bundleID, scansLocally: !isDemo)
+            client.isInView = { [weak self, key = profile.key] in self?.isInView(key) ?? false }
+            return .client(client)
         }
     }
 

@@ -178,6 +178,98 @@ struct SavedScanFollowerTests {
         #expect(rule.step(savedAt: at(94), now: at(95)) == .read)
     }
 
+    /// A face that has read the scan saved at -900 of an account no engine
+    /// runs for.
+    private func switchedOff() -> SavedScanFollower {
+        var rule = SavedScanFollower()
+        rule.note(nil, hasEngine: false)
+        #expect(rule.step(savedAt: at(-900), now: at(0)) == .read)
+        rule.finishRead(at(-900), savedAt: at(-900))
+        return rule
+    }
+
+    @Test("no engine runs for the account: one read, and no digest starts a scan")
+    func noEngine() {
+        var rule = switchedOff()
+        for second in stride(from: 1.0, through: 7200, by: 60) {
+            rule.note(nil, hasEngine: false)
+            #expect(rule.step(savedAt: at(-900), now: at(second)) == .nothing)
+        }
+        #expect(rule.status == .cached(asOf: at(-900)))
+        // Nothing was ever saved for it: a digest starts no scan either.
+        var bare = SavedScanFollower()
+        bare.note(nil, hasEngine: false)
+        #expect(bare.step(savedAt: nil, now: at(0)) == .nothing)
+        #expect(bare.step(savedAt: nil, now: at(1), looks: true) == .scan(.nothingSaved))
+    }
+
+    @Test("no engine: a look scans, a minute apart, and is over when the scan is")
+    func noEngineLook() {
+        var rule = switchedOff()
+        #expect(rule.step(savedAt: at(-900), now: at(10), looks: true) == .scan(.hostDoesNotSay))
+        // Looked at again meanwhile: that scan answers it.
+        #expect(rule.step(savedAt: at(-900), now: at(11), looks: true) == .nothing)
+        rule.finishScan(at: at(12))
+        #expect(rule.status == .scanned(at: at(12)))
+        #expect(rule.step(savedAt: at(-900), now: at(12), mayScan: false) == .nothing)
+        #expect(rule.step(savedAt: at(-900), now: at(300)) == .nothing)
+        // Within the minute the numbers are fresh, and nothing is owed later.
+        #expect(rule.step(savedAt: at(-900), now: at(301), looks: true) == .scan(.hostDoesNotSay))
+        rule.finishScan(at: at(302))
+        #expect(rule.step(savedAt: at(-900), now: at(330), looks: true) == .nothing)
+        #expect(rule.step(savedAt: at(-900), now: at(600)) == .nothing)
+        #expect(rule.step(savedAt: at(-900), now: at(601), looks: true) == .scan(.hostDoesNotSay))
+        rule.finishScan(at: at(602))
+        // The Sessions window wants them seconds old.
+        #expect(
+            rule.step(savedAt: at(-900), now: at(603), looks: true, force: true) == .scan(.hostDoesNotSay))
+    }
+
+    @Test("no engine: a look while the saved scan is read is not forgotten")
+    func noEngineLookDuringTheRead() {
+        for looksFirst in [true, false] {
+            var rule = SavedScanFollower()
+            rule.note(nil, hasEngine: false)
+            #expect(rule.step(savedAt: at(-900), now: at(0), looks: looksFirst) == .read)
+            if !looksFirst { #expect(rule.step(savedAt: at(-900), now: at(1), looks: true) == .nothing) }
+            rule.finishRead(at(-900), savedAt: at(-900))
+            #expect(rule.step(savedAt: at(-900), now: at(2)) == .scan(.hostDoesNotSay))
+        }
+    }
+
+    @Test("no engine: old numbers say their age until the look's scan lands")
+    func noEngineOldNumbers() {
+        var rule = switchedOff()
+        _ = rule.step(savedAt: at(-900), now: at(10), looks: true)
+        rule.finishScan(at: at(12))
+        // An open panel: every digest is a look, and none says "old".
+        #expect(rule.step(savedAt: at(-900), now: at(620), looks: true) == .scan(.hostDoesNotSay))
+        #expect(rule.status == .scanned(at: at(12)))
+        rule.finishScan(at: at(622))
+        // Opened again the next day.
+        #expect(rule.step(savedAt: at(-900), now: at(90_000), looks: true) == .scan(.hostDoesNotSay))
+        #expect(rule.status == .cached(asOf: at(622)))
+        rule.finishScan(at: at(90_002))
+        #expect(rule.status == .scanned(at: at(90_002)))
+    }
+
+    @Test("switched off, then on again: the engine's last scan is read, then its new ones")
+    func switchedOffAndOn() {
+        var rule = following()
+        // Its last scan was saved as it stopped.
+        rule.note(nil, hasEngine: false)
+        #expect(rule.step(savedAt: at(50), now: at(60)) == .read)
+        rule.finishRead(at(50), savedAt: at(50))
+        #expect(rule.step(savedAt: at(50), now: at(61)) == .nothing)
+        rule.note(scanned(500))
+        #expect(rule.step(savedAt: at(499), now: at(501)) == .read)
+        rule.finishRead(at(499), savedAt: at(499))
+        #expect(rule.status == .scanned(at: at(499)))
+        // A scan of the engine that is never saved is noticed again.
+        rule.note(scanned(620))
+        #expect(rule.step(savedAt: at(499), now: at(621)) == .scan(.notSaved))
+    }
+
     @Test("an engine that restarts neither re-reads nor makes the numbers old again")
     func engineRestart() {
         var rule = SavedScanFollower()
@@ -373,6 +465,31 @@ struct ActivityFollowerTests {
             face.follower.look()
             #expect(source.reads == 1 && source.ownScans == 1)
             #expect(face.tokens == [7, -1])
+        }
+    }
+
+    @Test("no engine runs for the account: digests read once, a look or an open window scans")
+    func noEngineRuns() async {
+        for inView in [false, true] {
+            let source = CountingSource()
+            let saved = Date().addingTimeInterval(-86400)
+            source.save(tokens: 7, at: saved)
+            let face = Face(source)
+            face.follower.follow(nil, hasEngine: false)
+            #expect(await eventually { face.tokens == [7] })
+            for _ in 0..<5 { face.follower.follow(nil, hasEngine: false) }
+            #expect(source.reads == 1 && source.ownScans == 0)
+            #expect(face.follower.status == .cached(asOf: saved))
+            if inView {
+                face.follower.follow(nil, hasEngine: false, inView: true)
+            } else {
+                face.follower.look()
+            }
+            #expect(await eventually { face.tokens == [7, -1] })
+            #expect(face.follower.status.state == .scanned)
+            #expect(source.reads == 1 && source.ownScans == 1)
+            // The engine isn't asked: none runs.
+            #expect(face.asked == 0)
         }
     }
 

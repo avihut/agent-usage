@@ -65,8 +65,19 @@ seam.
   (`scanTranscriptsReadOnly`, a minute apart) is left for four cases, each
   named in `SavedScanFollower.Reason`: nothing saved, saved by a build of
   another cache version, a digest without `activityStatus` for the account
-  (no engine runs for it, or an old one), and a scan that was reported but
-  never saved (disk full, transcript folder away).
+  (an old engine, or none), and a scan that was reported but never saved
+  (disk full, transcript folder away).
+- AN ACCOUNT NO ENGINE RUNS FOR IS SCANNED ONLY WHEN SOMEBODY LOOKS
+  (2026-12-31). A switched-off or dormant account's section carries no
+  `engine` (`LiveState.hasEngine(profile:)`), so every digest used to start
+  a whole scan of it, up to once a minute, for numbers hardly any surface
+  shows. Now its saved scan is read once, and a look scans: opening the
+  panel, the Sessions window or the cost pane, and each digest while the
+  panel or that window has the account on screen (`ProviderRegistry.isInView`).
+  The panel does show such an account when no account is active. Numbers
+  over a quarter of an hour old say "as of" until the look's scan lands. An
+  old engine that merely lacks `activityStatus` has an `engine` in its
+  section and keeps the scan a minute.
 - A FAILED SAVE IS TOLD BY THE SCAN BEFORE IT, not by how long the report
   took: scans of one engine don't overlap, so scan N is always saved after
   scan N-1 was reported, while a starved engine can report a scan minutes

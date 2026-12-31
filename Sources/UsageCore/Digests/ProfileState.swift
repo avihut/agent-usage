@@ -410,6 +410,14 @@ extension LiveState {
             activityStatus: section.activityStatus)
     }
 
+    /// False only when the writer says that no engine runs for this account
+    /// (dormant, switched off). An account it doesn't list, or a writer from
+    /// before the list, says nothing about it.
+    public func hasEngine(profile profileID: String) -> Bool {
+        guard let section = profiles?.first(where: { $0.id == profileID }) else { return true }
+        return section.engine != nil
+    }
+
     /// Every SHOWN harness's pending notices in one card (0.101.0). The
     /// top level carries the focused harness's alone, which was the whole
     /// story while one harness was metered; with several, a face that lists

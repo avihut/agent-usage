@@ -35,6 +35,8 @@ final class SessionsWindowController {
         window = nil
     }
 
+    var isVisible: Bool { window?.isVisible ?? false }
+
     func show(selecting sessionID: String? = nil) {
         if window == nil {
             let host = NSHostingController(

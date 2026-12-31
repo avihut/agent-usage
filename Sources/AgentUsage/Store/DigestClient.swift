@@ -109,6 +109,10 @@ final class DigestClient {
     @ObservationIgnored private var follower: ActivityFollower?
     /// What the digest says of this account's activity; nil when it doesn't.
     @ObservationIgnored private var hostActivity: ActivityStatus?
+    /// False when the digest says that no engine runs for this account.
+    @ObservationIgnored private var hasEngine = true
+    /// Whether this account's activity is on the screen (the registry's word).
+    @ObservationIgnored var isInView: () -> Bool = { false }
 
     /// TWO ids, never one (0.101.0, user-reported: Codex's card drew no
     /// percent line and scaled its model curves to the plot). `profileID` is
@@ -223,6 +227,7 @@ final class DigestClient {
     /// at hand show meanwhile.
     func scanActivity(force: Bool = false) {
         follower?.look(fresh: force)
+        noteActivityStatus()
     }
 
     private func makeFollower(_ source: any LocalActivitySource) -> ActivityFollower {
@@ -240,7 +245,7 @@ final class DigestClient {
     /// Hands the follower what the digest says of this account's activity.
     private func followActivity() {
         guard let follower else { return }
-        follower.follow(hostActivity)
+        follower.follow(hostActivity, hasEngine: hasEngine, inView: isInView())
         noteActivityStatus()
     }
 
@@ -285,6 +290,7 @@ final class DigestClient {
 
     private func applyFromFeed() {
         guard let digest = feed.digest else { return }
+        hasEngine = digest.hasEngine(profile: profileID)
         guard let section = digest.viewing(profile: profileID) else {
             isUnknownToHost = true
             hostActivity = nil

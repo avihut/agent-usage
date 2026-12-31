@@ -233,6 +233,28 @@ struct LiveStateHarnessTests {
         #expect(state.viewing(profile: "nope") == nil)
     }
 
+    /// Only a listed account without an `engine` has none. A writer that
+    /// merely doesn't say where an account's activity stands runs one.
+    @Test("an account without an engine is told from a writer that doesn't say")
+    func accountsWithoutAnEngine() throws {
+        let state = buildFixture()
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: try LiveState.encoder().encode(state)) as? [String: Any])
+        let sections = try #require(object["profiles"] as? [[String: Any]])
+        object["profiles"] = sections.map { $0.filter { $0.key != "activityStatus" } }
+        let old = try LiveState.decoder().decode(
+            LiveState.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.viewing(profile: "codex")?.activityStatus == nil)
+        object["profiles"] = nil
+        let older = try LiveState.decoder().decode(
+            LiveState.self, from: JSONSerialization.data(withJSONObject: object))
+        for key in ["default", "c982130e", "codex", "gemini", "nope"] {
+            #expect(state.hasEngine(profile: key) == (key != "c982130e"), "\(key)")
+            #expect(old.hasEngine(profile: key) == (key != "c982130e"), "\(key)")
+            #expect(older.hasEngine(profile: key), "\(key)")
+        }
+    }
+
     /// A handover seeds each engine's gate with ITS account's last fetch —
     /// keyed the way the host keys engines, across harnesses.
     @Test("gate seeds are keyed across harnesses")
