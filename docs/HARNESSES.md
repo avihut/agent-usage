@@ -432,6 +432,15 @@ succeeds it for Google's plans, and it stays metered for API-key use.
   historically primary=300min session, secondary=10080min weekly; used_percent + resets_at epoch-seconds;
   walk newest-first past local-model sessions whose limits are empty;
   ALL fields optional — the schema drifted between Feb/May 2026 CLIs).
+  READ FROM THE END (2026-12-31, `LastLine`): only the last snapshot counts,
+  and a long session used to be read whole for it at every poll. What a poll
+  read of the twenty newest rollouts stays in memory (`CodexLimitsMemory`), "no
+  limits so far" too: an unchanged file isn't read again, one that grew only
+  back to where the last poll began. Any other change is read anew, asked as
+  for growing transcripts (MEASUREMENT.md "Reading only what was appended"). A
+  read that fails, or meets a file being rewritten, vouches for nothing, and
+  the next rollout is asked. Damage further up than the last snapshot is no
+  longer met. `.zst` rollouts are read whole: they have no other end.
   Aging rule: resets_at < now ⇒ the window rolled ⇒ 0% and no reset
   shown. `Snapshot.fetchedAt` = the event's own timestamp, and the
   status line's stamp is day-aware (`UsageFormatting.updatedStamp`) so

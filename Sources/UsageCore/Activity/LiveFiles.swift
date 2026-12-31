@@ -25,7 +25,7 @@ struct LiveFile<Fold: LineFold>: Sendable {
     /// What stood after the last newline: half a line, or one whose newline
     /// is still to come. Counted, and read again next time.
     private var openLine: Data?
-    private var identity: Identity?
+    private var identity: FileStatus.Identity?
     /// The byte after the last newline, where reading goes on.
     private var lineEnd = 0
     /// Where the last read ended.
@@ -60,7 +60,7 @@ struct LiveFile<Fold: LineFold>: Sendable {
         stopsWhenCancelled: Bool = false, read: @escaping Read = LineReader.plainRead
     ) -> Bool {
         // Asked of the open file: nothing can take its place after that.
-        guard let handle = try? FileHandle(forReadingFrom: url), let found = Status(handle)
+        guard let handle = try? FileHandle(forReadingFrom: url), let found = FileStatus(handle)
         else { return false }
         func goOn() -> Bool {
             let lines = LineReader(
@@ -83,14 +83,14 @@ struct LiveFile<Fold: LineFold>: Sendable {
 
     /// False when the lines ended early or had changed: nothing of this
     /// state may be used then.
-    private mutating func feed(_ lines: LineReader, of handle: FileHandle, found: Status) -> Bool {
+    private mutating func feed(_ lines: LineReader, of handle: FileHandle, found: FileStatus) -> Bool {
         let decoder = JSONDecoder()
         openLine = nil
         for line in lines {
             if lines.isInOpenLine { openLine = line } else { fold.feed(line, decoder: decoder) }
         }
         // Less than the file said it holds: cut short, by whoever.
-        guard lines.failure == nil, lines.end >= found.size, let left = Status(handle)
+        guard lines.failure == nil, lines.end >= found.size, let left = FileStatus(handle)
         else { return false }
         identity = found.identity
         lineEnd = lines.lineEnd
@@ -101,27 +101,32 @@ struct LiveFile<Fold: LineFold>: Sendable {
         written = left.written
         return true
     }
+}
 
-    private struct Identity: Equatable {
+/// What the system says of an open file.
+struct FileStatus: Sendable, Equatable {
+    struct Identity: Sendable, Equatable {
         let device: dev_t
         let inode: ino_t
     }
 
-    private struct Status {
-        let identity: Identity
-        let size: Int
-        let modified: timespec
-        var written: Date {
-            Date(timeIntervalSince1970: Double(modified.tv_sec) + Double(modified.tv_nsec) / 1e9)
-        }
+    let identity: Identity
+    let size: Int
+    let modified: timespec
+    var written: Date {
+        Date(timeIntervalSince1970: Double(modified.tv_sec) + Double(modified.tv_nsec) / 1e9)
+    }
 
-        init?(_ handle: FileHandle) {
-            var info = stat()
-            guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
-            identity = Identity(device: info.st_dev, inode: info.st_ino)
-            size = Int(info.st_size)
-            modified = info.st_mtimespec
-        }
+    init?(_ handle: FileHandle) {
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { return nil }
+        identity = Identity(device: info.st_dev, inode: info.st_ino)
+        size = Int(info.st_size)
+        modified = info.st_mtimespec
+    }
+
+    static func == (one: FileStatus, other: FileStatus) -> Bool {
+        one.identity == other.identity && one.size == other.size && one.modified == other.modified
     }
 }
 

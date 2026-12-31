@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// OpenAI's Codex CLI behind the provider seam — a LOCAL-FILES-ONLY
 /// provider. Codex writes the server's own rate-limit snapshot (used
@@ -24,6 +25,8 @@ public struct CodexProvider: UsageProvider {
     ]
     public let credentials: CredentialChain
     let sessionsRoot: URL
+    /// Shared by this provider's copies, so a poll knows what the last one read.
+    let limits = CodexLimitsMemory()
 
     public init(sessionsRoot: URL? = nil) {
         self.sessionsRoot = sessionsRoot
@@ -37,7 +40,7 @@ public struct CodexProvider: UsageProvider {
     /// snapshot out of the rollout files, then serializing it so the
     /// offline cache can replay it like any provider's raw bytes.
     public func fetchRawUsage(accessToken: String) async throws -> Data {
-        try CodexRollouts.latestUsagePayload(root: sessionsRoot)
+        try CodexRollouts.latestUsagePayload(root: sessionsRoot, memory: limits)
     }
 
     public func snapshot(
@@ -81,8 +84,8 @@ public struct CodexProvider: UsageProvider {
 
 /// The serialized form of one captured rate-limit snapshot — the provider's
 /// "raw usage" bytes. JSON so the usage cache replays it across launches.
-struct CodexUsagePayload: Codable {
-    struct Window: Codable {
+struct CodexUsagePayload: Codable, Sendable, Equatable {
+    struct Window: Codable, Sendable, Equatable {
         let usedPercent: Double
         let windowMinutes: Int
         let resetsAt: Date?
@@ -93,6 +96,12 @@ struct CodexUsagePayload: Codable {
     let planType: String?
     let primary: Window?
     let secondary: Window?
+}
+
+/// What the last poll read of the newest rollouts, in memory only: of those
+/// with limits their last ones, of the others that there are none so far.
+final class CodexLimitsMemory: Sendable {
+    let rollouts = Mutex<[String: LastLine<CodexUsagePayload>]>([:])
 }
 
 /// Read-only walk of `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, and of
@@ -159,34 +168,61 @@ enum CodexRollouts {
     /// sessions first. Sessions against local model providers carry
     /// token_count events with empty rate_limits — those are skipped, so
     /// the walk continues until a ChatGPT-backed session is found.
-    static func latestUsagePayload(root: URL, fileLimit: Int = 20) throws -> Data {
-        for url in rolloutFiles(root: root).prefix(fileLimit) {
-            guard let payload = lastRateLimitSnapshot(in: url) else { continue }
-            guard let data = try? JSONEncoder().encode(payload) else { continue }
+    /// `memory`: what earlier polls read; without it nothing is remembered.
+    static func latestUsagePayload(
+        root: URL, fileLimit: Int = 20, memory: CodexLimitsMemory = CodexLimitsMemory(),
+        read: @escaping LastLine<CodexUsagePayload>.Read = LineReader.plainRead
+    ) throws -> Data {
+        let files = rolloutFiles(root: root).prefix(fileLimit)
+        var known = memory.rollouts.withLock { $0 }
+        defer {
+            let paths = Set(files.map(\.path))
+            known = known.filter { paths.contains($0.key) }
+            memory.rollouts.withLock { [known] in $0 = known }
+        }
+        for url in files {
+            guard let payload = lastRateLimitSnapshot(in: url, known: &known, read: read),
+                  let data = try? JSONEncoder().encode(payload)
+            else { continue }
             return data
         }
         throw UsageClientError.noLocalData
     }
 
-    private static func lastRateLimitSnapshot(in url: URL) -> CodexUsagePayload? {
+    private static func lastRateLimitSnapshot(
+        in url: URL, known: inout [String: LastLine<CodexUsagePayload>],
+        read: @escaping LastLine<CodexUsagePayload>.Read
+    ) -> CodexUsagePayload? {
+        let decoder = JSONDecoder()
+        guard isCompressed(url) else {
+            let outcome = known[url.path, default: LastLine()]
+                .search(url, read: read) { rateLimitSnapshot(in: $0, decoder: decoder) }
+            guard case .hit(let latest) = outcome else { return nil }
+            return latest
+        }
+        // Compressed bytes can't be read from their end.
         guard let lines = lines(of: url) else { return nil }
         var latest: CodexUsagePayload?
-        for line in lines {
-            guard let record = try? JSONDecoder().decode(RolloutLine.self, from: Data(line)),
-                  record.type == "event_msg",
-                  let payload = record.payload, payload.type == "token_count",
-                  let limits = payload.rateLimits,
-                  limits.primary != nil || limits.secondary != nil,
-                  let stamp = record.timestamp.flatMap(FlexibleISO8601.date(from:))
-            else { continue }
-            latest = CodexUsagePayload(
-                capturedAt: stamp,
-                planType: limits.planType,
-                primary: limits.primary.map(window(from:)),
-                secondary: limits.secondary.map(window(from:)))
-        }
+        for line in lines { latest = rateLimitSnapshot(in: line, decoder: decoder) ?? latest }
         // A file that failed part-way can't vouch for its last snapshot.
         return lines.failure == nil ? latest : nil
+    }
+
+    /// The limits one rollout line states; nil for any other line, and for
+    /// empty ones.
+    static func rateLimitSnapshot(in line: Data, decoder: JSONDecoder) -> CodexUsagePayload? {
+        guard let record = try? decoder.decode(RolloutLine.self, from: line),
+              record.type == "event_msg",
+              let payload = record.payload, payload.type == "token_count",
+              let limits = payload.rateLimits,
+              limits.primary != nil || limits.secondary != nil,
+              let stamp = record.timestamp.flatMap(FlexibleISO8601.date(from:))
+        else { return nil }
+        return CodexUsagePayload(
+            capturedAt: stamp,
+            planType: limits.planType,
+            primary: limits.primary.map(window(from:)),
+            secondary: limits.secondary.map(window(from:)))
     }
 
     private static func window(from limit: RolloutLine.RateWindow) -> CodexUsagePayload.Window {
