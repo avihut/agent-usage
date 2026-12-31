@@ -61,12 +61,36 @@ seam.
   (`savedScanAt`): a digest also changes for a poll. The engine saves before
   it publishes, so the scan a digest reports is always there to read; a
   digest that lands during a read is caught up when the read ends, so the
-  numbers never stay a pass behind. The face's own scan
+  numbers never stay a pass behind while somebody looks (next entry). The
+  face's own scan
   (`scanTranscriptsReadOnly`, a minute apart) is left for four cases, each
   named in `SavedScanFollower.Reason`: nothing saved, saved by a build of
   another cache version, a digest without `activityStatus` for the account
-  (no engine runs for it, or an old one), and a scan that was reported but
-  never saved (disk full, transcript folder away).
+  (an old engine, or none), and a scan that was reported but never saved
+  (disk full, transcript folder away).
+- WITH NOTHING OPEN THE APP READS THE SAVED SCAN AT MOST EVERY TEN MINUTES
+  (`SavedScanFollower.restingSpacing`, 2026-12-31). The engine saves one a
+  minute while agents work, and nothing on the menu bar comes from it: text,
+  limits, forecasts and alerts are the digest's. A LOOK NEVER WAITS for the
+  ten minutes, whether it finds the follower idle or busy. Looks are the
+  panel's opening, the Sessions window's, the cost pane's, the pointer's
+  arrival on the bar (the hover card's curve; read during the dwell, and the
+  card follows when it lands, `LiveHoverCard`), and every digest while one of
+  them has the account on screen (`ProviderRegistry.isInView`). A NEW SURFACE
+  THAT SHOWS `activity`, `tokenTimeline` OR `sessions` MUST BE ONE TOO, or its
+  numbers are up to ten minutes old. An unread saved scan is not a failed
+  save; one missing behind it is still noticed.
+- AN ACCOUNT NO ENGINE RUNS FOR IS SCANNED ONLY WHEN SOMEBODY LOOKS
+  (2026-12-31). A switched-off or dormant account's section carries no
+  `engine` (`LiveState.hasEngine(profile:)`), so every digest used to start
+  a whole scan of it, up to once a minute, for numbers hardly any surface
+  shows. Now its saved scan is read once, and a look scans: opening the
+  panel, the Sessions window, the cost pane or the hover card, and each digest
+  while the panel, that window or that card has the account on screen.
+  The panel does show such an account when no account is active. Numbers
+  over a quarter of an hour old say "as of" until the look's scan lands. An
+  old engine that merely lacks `activityStatus` has an `engine` in its
+  section and keeps the scan a minute.
 - A FAILED SAVE IS TOLD BY THE SCAN BEFORE IT, not by how long the report
   took: scans of one engine don't overlap, so scan N is always saved after
   scan N-1 was reported, while a starved engine can report a scan minutes

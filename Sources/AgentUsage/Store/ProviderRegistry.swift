@@ -54,6 +54,9 @@ final class ProviderRegistry {
     @ObservationIgnored var onProfilesChange: (() -> Void)?
     /// A person's click outside the panel leads into it, at this account.
     @ObservationIgnored var onShowPanel: ((String) -> Void)?
+    /// Whether an account's activity is on the screen right now, and new
+    /// numbers should land at once; the status item's controller knows.
+    @ObservationIgnored var isInView: (String) -> Bool = { _ in false }
 
     /// macOS alerts, for this process (ProviderRegistry+Alerts).
     @ObservationIgnored private(set) lazy var alerts = Self.makeAlertDesk(
@@ -377,6 +380,17 @@ final class ProviderRegistry {
 
     func store(for id: String) -> UsageStore? { stores[id] }
 
+    /// The cost pane comes on screen. Its rates card lists the models every
+    /// harness has run, also one no engine runs for, whose scan waits for
+    /// somebody to look.
+    func lookAtCosts() {
+        focusedStore.scanActivity()
+        for provider in providers {
+            guard let other = store(ofHarness: provider.id), other !== focusedStore else { continue }
+            other.scanActivity()
+        }
+    }
+
     /// The WRITER's resolved facts for one profile — label, monogram,
     /// dormancy, last write — decided once in the digest so every face
     /// agrees. Nil before the host has published (or from a pre-0.96
@@ -507,9 +521,11 @@ final class ProviderRegistry {
             // harnesses' standard accounts are all called `default` on disk —
             // asking by the storage id would hand every harness's face the
             // BUNDLED harness's section.
-            return .client(DigestClient(
+            let client = DigestClient(
                 profileID: profile.key, storageID: profile.id, provider: provider(for: profile), feed: feed,
-                bundleID: bundleID, scansLocally: !isDemo))
+                bundleID: bundleID, scansLocally: !isDemo)
+            client.isInView = { [weak self, key = profile.key] in self?.isInView(key) ?? false }
+            return .client(client)
         }
     }
 

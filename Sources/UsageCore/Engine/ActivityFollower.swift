@@ -36,10 +36,13 @@ public final class ActivityFollower {
     public func stop() { isStopped = true }
 
     /// A digest arrived: what it says about this account's activity, nil when
-    /// it says nothing.
-    public func follow(_ host: ActivityStatus?) {
-        rule.note(host)
-        advance()
+    /// it says nothing. `inView`: the account is on the screen right now, so
+    /// this counts as a look, and a new saved scan is read at once. `hasEngine`
+    /// false when it says that no engine runs for the account: then only a
+    /// look scans.
+    public func follow(_ host: ActivityStatus?, hasEngine: Bool = true, inView: Bool = false) {
+        rule.note(host, hasEngine: hasEngine)
+        advance(looks: inView)
     }
 
     /// Somebody is looking. `fresh` is for a window whose numbers should be
@@ -47,20 +50,22 @@ public final class ActivityFollower {
     public func look(fresh: Bool = false) {
         guard !isStopped else { return }
         if fresh, rule.wantsFreshScan(savedAt: source.savedScanAt, now: Date()) { askForScan() }
-        advance(force: fresh)
+        advance(looks: true, force: fresh)
     }
 
-    private func advance(force: Bool = false, mayScan: Bool = true) {
+    private func advance(looks: Bool = false, force: Bool = false, mayScan: Bool = true) {
         guard !isStopped else { return }
         let source = source
         let savedAt = source.savedScanAt
-        switch rule.step(savedAt: savedAt, now: Date(), force: force, mayScan: mayScan) {
+        switch rule.step(
+            savedAt: savedAt, now: Date(), looks: looks, force: force, mayScan: mayScan) {
         case .nothing:
             break
         case .read:
-            // The first read is the bounded step a person waits on (0.72 s at
-            // user-initiated, 52.7 s at utility under load, docs/DAEMON.md).
-            let priority = hasRead ? EngineWork.heavy : EngineWork.startup
+            // The bounded step a person waits on, at the first read and at a
+            // look (0.72 s at user-initiated, 52.7 s at utility under load,
+            // docs/DAEMON.md).
+            let priority = hasRead && !rule.lookWaits ? EngineWork.heavy : EngineWork.startup
             hasRead = true
             Task.detached(priority: priority) { [weak self] in
                 let saved = source.cachedScan(now: Date())

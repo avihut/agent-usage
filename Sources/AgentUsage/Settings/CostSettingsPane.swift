@@ -19,7 +19,7 @@ struct CostSettingsPane: View {
             explainerCard
             playgroundCard
         }
-        .onAppear { store.scanActivity() }
+        .onAppear { registry.lookAtCosts() }
     }
 
     // MARK: Pricing data

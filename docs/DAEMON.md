@@ -418,8 +418,8 @@ longer decodes). `usage-cli state | jq .menuBar` etc.
   window-ledger.json, pricing cache, and the engine's saved scan
   (`cachedScan`) or, where there is none to use, a scan via
   `scanTranscriptsReadOnly` (parse caches never written). The app reads the
-  saved scan again only when a new one was saved (ARCHITECTURE.md, "A client
-  does not scan"). The Sessions window sends `scanNow` when the saved scan is
+  saved scan again only when a new one was saved, and while nobody looks at
+  most every ten minutes (ARCHITECTURE.md, "A client does not scan"). The Sessions window sends `scanNow` when the saved scan is
   over a minute old, and shows what is there without waiting for the answer.
 
 ## Under load (2026-11-21)
@@ -603,7 +603,7 @@ about 20 coding agents at once, load averages of 200–380 on 10 cores.
   token fields and `get activity.*` — since the top level's empty rollup
   and the presence card's timeline totals would print as 0. The app's
   client-mode cached pass runs at `EngineWork.startup`, like the engine's;
-  its later reads of the saved scan are `heavy`.
+  its later reads of the saved scan are `heavy`, unless somebody looks.
   Cached LIMITS, by contrast, show as live until the launch poll replaces
   them (seconds; staggered engines did this before): a window that reset
   since they were fetched shows its old percent meanwhile, as it does

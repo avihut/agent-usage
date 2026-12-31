@@ -343,6 +343,9 @@ struct MeteringHostTests {
         #expect(Set(host.engines.keys) == ["default"])
         let dormantSection = try #require(host.digest?.profiles?.first { $0.id == fixture.personalID })
         #expect(dormantSection.dormant && dormantSection.engine == nil && dormantSection.meters == nil)
+        // A face scans such an account only when somebody looks.
+        #expect(host.digest?.hasEngine(profile: fixture.personalID) == false)
+        #expect(host.digest?.hasEngine(profile: "default") == true)
         #expect(host.digest?.menuBarCells?.map(\.profile) == ["default"])
         #expect(host.statusSummary.contains("dormant 1"))
 

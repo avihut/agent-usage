@@ -488,6 +488,12 @@ final class UsageStore {
         }
     }
 
+    /// Somebody looks where a whole scan would be too much, such as the pointer
+    /// passing over the bar. While hosting, the engine's numbers are at hand.
+    func readSavedActivity() {
+        if case .client(let client) = mode { client.scanActivity() }
+    }
+
     func sessionDetail(id: String) async -> SessionDetail? {
         switch mode {
         case .hosting: await engine?.sessionDetail(id: id)

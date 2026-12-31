@@ -622,7 +622,8 @@ per-harness geometry of the bar is in [HARNESSES.md](HARNESSES.md).
 - SCANNING / CACHED: `UsageStore.activityStatus` (the engine's while
   hosting; while a client, that of the engine's saved scan it reads, dated by
   when that was saved: `cached` until the running engine has reported a scan,
-  then `scanned` for good — or, under `--demo-digest`, the digest section's). A caption above Activity
+  then `scanned` for good, except that a look at an account no engine runs
+  for turns old numbers `cached` until its scan lands — or, under `--demo-digest`, the digest section's). A caption above Activity
   (`ActivityProvenanceCaption`) NAMES every account in scope still
   scanning ("Claude Code: scanning…"), so a merged total without it reads
   as partial rather than whole — its activity is absent and contributes

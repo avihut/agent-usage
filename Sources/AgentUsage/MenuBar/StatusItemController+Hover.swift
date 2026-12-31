@@ -75,9 +75,19 @@ extension StatusItemController {
 
     // MARK: - Hover graph
 
+    /// Whose card the pointer opens; nil when it is on none of the items.
+    var hoverStore: UsageStore? {
+        guard let (_, profileID, harnessID) = hoverTarget else { return nil }
+        return account(profileID, inHarness: harnessID)
+            .flatMap { registry.store(for: $0) } ?? registry.focusedStore
+    }
+
     override func mouseEntered(with event: NSEvent) {
         guard !popover.isShown else { return }
         hoverTarget = target(for: event)
+        // Before the dwell is over: with nothing open, the app's copy of the
+        // activity may be ten minutes old (`SavedScanFollower.restingSpacing`).
+        hoverStore?.readSavedActivity()
         hoverTask?.cancel()
         hoverTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
@@ -97,9 +107,9 @@ extension StatusItemController {
         let previous = hoverTarget.map { ($0.profileID, $0.harnessID) }
         hoverTarget = target(for: event)
         let current = hoverTarget.map { ($0.profileID, $0.harnessID) }
-        guard hoverPopover.isShown, current?.0 != previous?.0 || current?.1 != previous?.1
-        else { return }
-        showHoverPopover()
+        guard current?.0 != previous?.0 || current?.1 != previous?.1 else { return }
+        hoverStore?.readSavedActivity()
+        if hoverPopover.isShown { showHoverPopover() }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -117,36 +127,38 @@ extension StatusItemController {
     /// the same view, so the phrasing and the ticking duration can never
     /// drift between the two popovers.
     func showHoverPopover() {
-        guard let (item, profileID, harnessID) = hoverTarget, let button = item.statusItem.button
+        guard let (item, profileID, harnessID) = hoverTarget, let button = item.statusItem.button,
+              let store = hoverStore
         else { return }
-        let store = account(profileID, inHarness: harnessID)
-            .flatMap { registry.store(for: $0) } ?? registry.focusedStore
         guard let meter = store.state.snapshot?.meters.first(where: { $0.rank == 0 })
             ?? store.state.snapshot?.meters.first
         else { return }
-        let history = MeterHistoryView(
-            meter: meter, samples: store.samples,
-            timeline: store.tokenTimeline, pricing: store.pricing,
-            prediction: store.predictions[meter.label],
-            overshoot: store.forecastOvershoots[meter.label],
-            outcomes: store.windowOutcomes,
-            agentName: store.provider.agentName,
-            providerID: store.profile.scopeKey,
-            // The hover card is its own hosting controller — the harness has
-            // to be handed to it, and it is the HOVERED account's.
-            style: store.style,
-            accountTitle: accountTitle(for: store),
-            asOfCaption: store.asOfCaption(),
-            outages: store.outages,
-            onOpenOutage: { [weak self] span in
-                guard let self,
-                      let url = self.store.provider.outageDestination(url: span.url)
-                else { return }
-                NSWorkspace.shared.open(url)
-            })
+        // Read once, for the card as it opens; only the activity follows.
+        let samples = store.samples, pricing = store.pricing, outcomes = store.windowOutcomes
+        let prediction = store.predictions[meter.label]
+        let overshoot = store.forecastOvershoots[meter.label]
+        let title = accountTitle(for: store), caption = store.asOfCaption(), outages = store.outages
         let incidentCard = store.serviceStatus.flatMap { $0.hasIncident ? $0 : nil }
         let host = NSHostingController(
-            rootView: HoverPopoverContent(card: incidentCard, history: history))
+            rootView: LiveHoverCard(store: store, card: incidentCard) { [weak self] timeline in
+                MeterHistoryView(
+                    meter: meter, samples: samples, timeline: timeline, pricing: pricing,
+                    prediction: prediction, overshoot: overshoot, outcomes: outcomes,
+                    agentName: store.provider.agentName,
+                    providerID: store.profile.scopeKey,
+                    // The hover card is its own hosting controller — the harness
+                    // has to be handed to it, and it is the HOVERED account's.
+                    style: store.style,
+                    accountTitle: title,
+                    asOfCaption: caption,
+                    outages: outages,
+                    onOpenOutage: { [weak self] span in
+                        guard let self,
+                              let url = self.store.provider.outageDestination(url: span.url)
+                        else { return }
+                        NSWorkspace.shared.open(url)
+                    })
+            })
         host.sizingOptions = .preferredContentSize
         if hoverPopover.isShown { hoverPopover.performClose(nil) }
         hoverPopover.contentViewController = host
