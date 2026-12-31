@@ -43,6 +43,41 @@ struct NoticePhrasingTests {
         #expect(card.meterLabel == "Weekly (all)")
     }
 
+    /// With several accounts it says whose limit it was, by the names the
+    /// alerts use: the nickname, else the folder, and never the email.
+    @Test func theResetNamesItsAccountWhereThereAreSeveral() {
+        func detail(names: [String: String], folders: [String: String]) -> String? {
+            let notice = Notice(
+                id: Notice.resetID(profileID: "b", at: now), kind: "reset", occurredAt: now, endedAt: now,
+                recordedAt: now, meterLabel: "Weekly (all)", fromPercent: 71, profileID: "b")
+            return NoticePhrasing.card(
+                pending: [notice], serviceName: "Claude", accountLabels: ["b": "me@example.com"],
+                privateNames: names, folderNames: folders, now: now, calendar: calendar, locale: locale
+            ).items.first?.detail
+        }
+        let fell = "Weekly (all) fell from 71% ahead of its reset."
+        #expect(detail(names: ["b": "Client work"], folders: ["b": ".claude-b"]) == "Client work · \(fell)")
+        #expect(detail(names: [:], folders: ["b": ".claude-b"]) == ".claude-b · \(fell)")
+        #expect(detail(names: [:], folders: [:]) == fell)
+    }
+
+    /// A reset the person used isn't told as if the vendor had given it, and
+    /// lights no dot: they did it themselves.
+    @Test(arguments: [(71, "You used a saved reset. Weekly (all) fell from 71%."),
+                      (0, "You used a saved reset. Your limits emptied.")])
+    func aUsedSavedResetSaysSo(from: Int, detail: String) {
+        var notice = Notice(
+            id: Notice.resetID(at: now), kind: "reset", occurredAt: now, endedAt: now, recordedAt: now,
+            meterLabel: "Weekly (all)", fromPercent: from)
+        func card() -> NoticeCard {
+            NoticePhrasing.card(notice, serviceName: "Claude", now: now, calendar: calendar, locale: locale)
+        }
+        #expect(card().lightsMenuBarDot)
+        notice.usedSavedReset = true
+        #expect(card().title == "Limit reset · Claude" && card().detail == detail)
+        #expect(!card().lightsMenuBarDot && card().dismissable)
+    }
+
     @Test func aResetNobodyStoodAboveZeroForReadsGenerically() {
         let at = date("2026-09-05T03:00:00Z") // 15:00 local today
         let notice = Notice(

@@ -17,7 +17,8 @@ extension AppDelegate {
         let one = [ResetWatch(name: nil, state: .on)], none = [ResetWatch(name: nil, state: .off)]
         func card(_ desk: AlertDesk, _ watches: [ResetWatch], _ openAtLogin: (() -> Void)? = nil) -> AnyView {
             AnyView(AlertsCard(
-                desk: desk, announcer: announcer, watches: watches, onOpenAccounts: {}, onOpenAtLogin: openAtLogin))
+                desk: desk, announcer: announcer, watches: watches, errorPercent: 90, onOpenAccounts: {},
+                onOpenAtLogin: openAtLogin))
         }
         var states: [(String, AnyView)] = [
             ("off", card(off, none)),

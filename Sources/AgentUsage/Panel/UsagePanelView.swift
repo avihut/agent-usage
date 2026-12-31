@@ -268,6 +268,7 @@ struct UsagePanelView: View {
             }
         }
         .onAppear { store.scanActivity() }
+        .task(id: presence?.landing) { await land() }
         // The panel's own state names rows and moments of ONE account;
         // none of it survives a switch (`.id` resets the subtree, not the
         // state declared here).
@@ -441,6 +442,28 @@ struct UsagePanelView: View {
     /// provider's call, never the focused one's.
     private func provider(ofNotice notice: NoticeCard) -> any UsageProvider {
         registry.provider(ofNotice: notice.id) ?? store.provider
+    }
+
+    /// A click on an alert about a limit opens that limit's card. The card hangs
+    /// off the row's measured frame, so the row has to be there first; right
+    /// after a launch there may be no reading yet either.
+    private func land() async {
+        guard let landing = presence?.landing else { return }
+        for _ in 0..<100 where !Task.isCancelled {
+            if presence?.isOpen == true, isStacked || registry.focusedID == landing.account,
+               let meter = registry.store(for: landing.account)?.state.snapshot?.meters
+                   .first(where: { $0.label == landing.limit }) {
+                let key = meterKey(meter.id, profileID: isStacked ? landing.account : nil)
+                if meterFrames[key] != nil {
+                    statusAnchor = nil
+                    openMeter = key
+                    presence?.landing = nil
+                    return
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if !Task.isCancelled { presence?.landing = nil }
     }
 
     /// A click on a notice goes where the provider says: an official record

@@ -349,6 +349,32 @@ struct SavedResetsEngineTests {
         #expect(rig.status?.offReason == .notShown && !saved().isEmpty)
     }
 
+    @Test("used within the hour: the next list says so in the notice of the reset, and in the digest")
+    func used() async throws {
+        let rig = try Rig()
+        defer { rig.teardown() }
+        rig.answer.value = (200, SavedResetsRequestTests.answer(one))
+        try await rig.start(allowed: Rig.signIn)
+        await rig.follow()
+        let checkedAt = try #require(rig.status?.checkedAt)
+        let at = checkedAt + 600
+        rig.services.notices.mutate {
+            $0.record(Notice(
+                id: Notice.resetID(at: at), kind: "reset", occurredAt: at, endedAt: at, recordedAt: at,
+                meterLabel: "Weekly", fromPercent: 95, profileID: "default"), now: at)
+        }
+        func notice() -> Notice? { rig.services.notices.notices.first { $0.kindValue == .reset } }
+        rig.now.value = checkedAt + 1800
+        await rig.follow()
+        #expect(rig.resetsAsked == 1 && notice()?.usedSavedReset == nil && rig.status?.used == nil)
+        rig.answer.value = (200, SavedResetsRequestTests.answer(
+            [SavedResetsRequestTests.grant(["seven_day"], left: 1, ends: "2099-02-03T03:30:00Z")]))
+        rig.now.value = checkedAt + 3700
+        await rig.follow()
+        #expect(rig.resetsAsked == 2 && notice()?.usedSavedReset == true)
+        #expect(rig.status?.used.map { abs($0.before.timeIntervalSince(checkedAt + 3700)) < 1 } == true)
+    }
+
     @Test("turned off: the answer is gone, turned on again: still not before the hour")
     func offAgain() async throws {
         let rig = try Rig()

@@ -61,6 +61,10 @@ public struct SavedResetsStatus: Codable, Sendable, Equatable {
     /// Only in `waiting`: "checking…" while the app is asking, else
     /// "next check 20:55". A face reads `waitLine(at:)`.
     public let waitCaption: String?
+    /// The last time one went from the list before its end (2026-12-31,
+    /// additive). An alert reads from it that a limit was emptied by the
+    /// person and not by the vendor.
+    public let used: UsedReset?
 
     static let checking = "checking…"
     public static let notShown = "not asked yet: read the notice first"
@@ -72,7 +76,7 @@ public struct SavedResetsStatus: Codable, Sendable, Equatable {
         state: State, groups: [SavedResetGroup] = [], checkedAt: Date? = nil,
         asOfCaption: String? = nil, problem: SavedResetsProblem? = nil, owner: String? = nil,
         nextCheckAt: Date? = nil, waitCaption: String? = nil, offBecause: OffReason? = nil,
-        failing: (since: Date, reason: String)? = nil
+        failing: (since: Date, reason: String)? = nil, used: UsedReset? = nil
     ) {
         self.state = state.rawValue
         self.offBecause = offBecause?.rawValue
@@ -86,6 +90,7 @@ public struct SavedResetsStatus: Codable, Sendable, Equatable {
         self.waitCaption = waitCaption
         failingSince = failing?.since
         failingReason = failing?.reason
+        self.used = used
     }
 
     public var stateValue: State? { State(rawValue: state) }
@@ -252,7 +257,7 @@ extension SavedResetsStatus {
                     lastKnown: groups.isEmpty ? nil : "Last known: "
                         + groups.map(\.inASentence).joined(separator: "; ") + ".",
                     nextTryCaption: nextCaption),
-                owner: owner)
+                owner: owner, used: answer.used)
             return
         }
         // Nobody has asked since: what was there still ends when it ends, but
@@ -263,7 +268,8 @@ extension SavedResetsStatus {
             let next = again ?? input.nextCheckAt.flatMap(ahead)
             self.init(
                 state: .waiting, owner: owner, nextCheckAt: next,
-                waitCaption: again != nil ? Self.checking : next.map { "next check \(upcoming($0))" })
+                waitCaption: again != nil ? Self.checking : next.map { "next check \(upcoming($0))" },
+                used: answer.used)
             return
         }
         var failing: (since: Date, reason: String)?
@@ -274,7 +280,7 @@ extension SavedResetsStatus {
             state: .known, groups: groups, checkedAt: checkedAt,
             asOfCaption: now.timeIntervalSince(checkedAt) >= Self.agingAfter
                 ? "as of \(stamp(checkedAt))" : nil,
-            owner: owner, failing: failing)
+            owner: owner, failing: failing, used: answer.used)
     }
 }
 

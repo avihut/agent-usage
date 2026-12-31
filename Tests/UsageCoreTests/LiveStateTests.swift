@@ -950,6 +950,7 @@ extension LiveStateTests {
         #expect(!cells[0].indicator && cells[1].indicator)
         #expect(cells[1].segments.isEmpty && cells[1].stale && cells[1].worstSeverity == nil)
         #expect(state.notices?.items.first?.profile == "c982130e")
+        #expect(state.notices?.items.first?.detail?.hasPrefix("Personal · ") == true)
     }
 
     @Test func digestVocabularyRebuildsCoreTypes() {

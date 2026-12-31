@@ -149,7 +149,7 @@ struct ResetRemindersTests {
         #expect(lines([.init(name: "Personal", state: .off)])
             == ["Only resets Anthropic announces. No reminder comes before a saved reset ends."])
         // Hidden or not metered, announced ones aren't told either.
-        #expect(lines([]) == ["No Anthropic account is shown right now, so nothing is told."])
+        #expect(lines([]) == ["No Anthropic account is shown right now, so you hear of no resets."])
     }
 
     @Test("a list that can't be read: neither a promise nor \"no reminder\"")

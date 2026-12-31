@@ -7,7 +7,7 @@ extension ProviderRegistry {
     /// domain, a snapshot run lives for seconds beside the real app, and a
     /// bare binary has no notification center.
     static func makeAlertDesk(
-        bundleID: String, isDemo: Bool, onOpen: @escaping @MainActor (String, String?) -> Void
+        bundleID: String, isDemo: Bool, onOpen: @escaping @MainActor (AlertClick) -> Void
     ) -> AlertDesk {
         guard !isDemo, !CommandLine.arguments.contains("--snapshot"),
               Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil
@@ -23,18 +23,29 @@ extension ProviderRegistry {
     private var alertAccounts: [AlertAccount]? {
         let listed = harnesses
         guard !listed.isEmpty else { return nil }
+        let errorPercent = UsageStore.currentThresholds().criticalPercent
         return listed.filter(\.shown).flatMap { harness -> [AlertAccount] in
             let mine = profiles(ofHarness: harness.id).filter { $0.isEnrolled && $0.enabled }
             return mine.map { profile in
                 let saved = savedResets(of: profile.key)
+                let view = digest?.viewing(profile: profile.key)
                 return AlertAccount(
                     key: profile.key, providerID: harness.id, agentName: harness.agentName,
                     serviceName: harness.serviceName,
                     name: mine.count > 1 ? ProfileFacts.privateName(profile) : nil,
                     announced: harness.notices?.announcements(to: profile.key),
                     saved: saved, asksForSaved: asksForSaved(of: profile.key, status: saved),
-                    unshown: unshownNotice(in: harness.notices, for: profile))
+                    unshown: unshownNotice(in: harness.notices, for: profile),
+                    reading: view.flatMap { AlertReading($0, errorPercent: errorPercent) },
+                    isBlocked: view?.isAccountBlocked ?? false)
             }
+        }
+    }
+
+    private var digest: LiveState? {
+        switch role {
+        case .hosting(let host): host.digest
+        case .client(let feed): feed.digest
         }
     }
 
@@ -89,9 +100,14 @@ extension ProviderRegistry {
     }
 
     /// A click on an alert. The one about the notice leads to the notice; that
-    /// it was shown is for the panel to say.
-    func follow(alertOf harness: String, account: String?) {
-        if let account { onShowPanel?(account) } else { openUsagePage(ofHarness: harness) }
+    /// it was shown is for the panel to say. One about a limit leads to that
+    /// limit's card.
+    func follow(_ click: AlertClick) {
+        if let account = click.account {
+            onShowPanel?(account, click.limit)
+        } else {
+            openUsagePage(ofHarness: click.providerID)
+        }
     }
 
     /// The provider's own usage page, where a reset is used. Opening it is all

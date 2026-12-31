@@ -144,8 +144,9 @@ extension UsageEngine {
         let status = savedResetsStatus(now: now)
         services.notices.mutate {
             // In one step: a face never sees both loud, or neither.
-            let changed = NoticeDetector.apply(
+            var changed = NoticeDetector.apply(
                 savedResets: status, now: now, into: &$0, profileID: profileID)
+            changed = NoticeDetector.noteUsed(answer?.used, into: &$0, profileID: profileID) || changed
             return NoticeDetector.compare(
                 announcedWith: answer, isStuck: isStuck, now: now, into: &$0, profileID: profileID) || changed
         }

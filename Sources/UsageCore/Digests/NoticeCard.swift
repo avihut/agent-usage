@@ -133,10 +133,12 @@ public enum NoticePhrasing {
         let items = notices.filter { !$0.hasExpired(at: now) }.map {
             let account = $0.profileIDOrDefault
             // Named like its alert, which never shows an email.
-            let name = $0.isSavedReset || $0.isAboutSavedResetsOn ? privateNames[account] : accountLabels[account]
+            let isPrivate = $0.kindValue == .reset || $0.isSavedReset || $0.isAboutSavedResetsOn
+            let name = isPrivate ? privateNames[account] : accountLabels[account]
+            // These two always say whose they are.
+            let needsName = $0.kindValue == .reset || $0.isAboutSavedResetsOn
             return card(
-                $0, serviceName: serviceName,
-                accountLabel: name ?? ($0.isAboutSavedResetsOn ? folderNames[account] : nil),
+                $0, serviceName: serviceName, accountLabel: name ?? (needsName ? folderNames[account] : nil),
                 savedResets: savedResets, now: now, calendar: calendar, locale: locale)
         }
         return NoticesCard(
@@ -167,7 +169,9 @@ public enum NoticePhrasing {
             // A reset can be gone before anybody looks: that one is news.
             // The notice about saved resets has done its work once it was shown.
             quiet: notice.isPromotion && !notice.tellsReset
-                || notice.isAboutSavedResetsOn && notice.seenAt != nil ? true : nil,
+                || notice.isAboutSavedResetsOn && notice.seenAt != nil
+                // What the person did is no news to them.
+                || notice.usedSavedReset == true ? true : nil,
             words: notice.words,
             note: notice.announcesReset ? resetNote(notice, serviceName: serviceName) : nil,
             resetKey: notice.announcesReset ? notice.resetKey : nil,
@@ -205,13 +209,19 @@ public enum NoticePhrasing {
         switch notice.kindValue {
         case .reset:
             let detail: String
-            if let label = notice.meterLabel, let from = notice.fromPercent, from > 0 {
-                detail = "\(label) fell from \(from)% ahead of its reset."
+            let from = notice.meterLabel.flatMap { label in
+                notice.fromPercent.flatMap { $0 > 0 ? "\(label) fell from \($0)%" : nil }
+            }
+            if notice.usedSavedReset == true {
+                detail = "You used a saved reset. \(from ?? "Your limits emptied")."
+            } else if let from {
+                detail = "\(from) ahead of its reset."
             } else {
                 detail = "Limits emptied ahead of their reset."
             }
             return Words(
-                title: "Limit reset · \(serviceName)", detail: detail,
+                title: "Limit reset · \(serviceName)",
+                detail: [accountLabel, detail].compactMap(\.self).joined(separator: " · "),
                 when: "~" + dayClock(notice.occurredAt, now: now, calendar: calendar, locale: locale))
 
         case .outage:

@@ -8,6 +8,15 @@ import UsageCore
 @Observable
 final class PanelPresence {
     private(set) var isOpen = false
+    /// A click on an alert led here; the panel opens this limit's card.
+    var landing: Landing?
+
+    struct Landing: Hashable {
+        let account: String
+        /// `Meter.label`
+        let limit: String
+    }
+
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var clickedAt: Date?
     /// One for each notice: another one has its own two seconds.
@@ -22,6 +31,7 @@ final class PanelPresence {
 
     func closed() {
         isOpen = false
+        landing = nil
         window = nil
     }
 

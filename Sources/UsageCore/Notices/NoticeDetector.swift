@@ -73,6 +73,23 @@ public enum NoticeDetector {
         return changed
     }
 
+    /// Whether an early reset was a saved one that was used: one went from the
+    /// account's list and one limit reset, both between the same two answers.
+    /// More than one early reset in that time, and nobody can tell which it was.
+    @discardableResult
+    static func noteUsed(
+        _ used: UsedReset?, into ledger: inout NoticeLedger,
+        profileID: String = StorageScope.defaultProfileID
+    ) -> Bool {
+        guard let used else { return false }
+        let resets = ledger.notices.filter {
+            $0.kindValue == .reset && $0.profileIDOrDefault == profileID
+                && used.covers($0.occurredAt, $0.occurredAt)
+        }
+        guard resets.count == 1 else { return false }
+        return ledger.update(id: resets[0].id) { $0.usedSavedReset = true }
+    }
+
     // MARK: - Outages
 
     /// Applies one status card to the ledger: incidents newly open become

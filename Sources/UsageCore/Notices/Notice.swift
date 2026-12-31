@@ -23,7 +23,7 @@ public struct Notice: Codable, Sendable, Equatable, Identifiable {
     /// The kinds this build knows. Stored as a String on the wire and in
     /// the ledger so a kind a newer build recorded still decodes here.
     public enum Kind: String, Sendable {
-        /// The vendor emptied the meters inside a window
+        /// The meters emptied inside a window
         /// (`ResetCliffs.Cliff.Kind.midWindow`, observed on any meter —
         /// `VendorGrants` semantics: one account-wide event).
         case reset
@@ -106,6 +106,9 @@ public struct Notice: Codable, Sendable, Equatable, Identifiable {
     var savedReset: SavedResetRow?
     /// The sign-in a `savedResetsOn` row is about.
     public var owner: String?
+    /// A `reset` that came from a saved one the person used (`UsedReset`).
+    /// Absent = the vendor's own, or nobody knows.
+    var usedSavedReset: Bool?
 
     /// The account's list beside an announcement (2026-12-25).
     public enum ListVerdict: String, Sendable {

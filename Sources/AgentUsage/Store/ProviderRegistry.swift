@@ -52,12 +52,15 @@ final class ProviderRegistry {
     @ObservationIgnored var onActiveChange: ((UsageStore, _ deferrable: Bool) -> Void)?
     /// The profile list or a profile's facts changed.
     @ObservationIgnored var onProfilesChange: (() -> Void)?
-    /// A person's click outside the panel leads into it, at this account.
-    @ObservationIgnored var onShowPanel: ((String) -> Void)?
+    /// A person's click outside the panel leads into it, at this account and
+    /// at this limit's card.
+    @ObservationIgnored var onShowPanel: ((_ account: String, _ limit: String?) -> Void)?
+    /// The account shown until the panel closes, without being chosen.
+    @ObservationIgnored private var peekedID: String?
 
     /// macOS alerts, for this process (ProviderRegistry+Alerts).
     @ObservationIgnored private(set) lazy var alerts = Self.makeAlertDesk(
-        bundleID: bundleID, isDemo: isDemo, onOpen: { [weak self] in self?.follow(alertOf: $0, account: $1) })
+        bundleID: bundleID, isDemo: isDemo, onOpen: { [weak self] in self?.follow($0) })
 
     @ObservationIgnored private let lease: EngineLease
     @ObservationIgnored private var redetectTimer: Timer?
@@ -398,7 +401,25 @@ final class ProviderRegistry {
     func focus(_ id: String) {
         guard stores[id] != nil else { return }
         manualFocusID = id
+        peekedID = nil
         pin(id)
+    }
+
+    /// Shows an account while the panel is open and leaves the person's choice
+    /// as it is: a click on an alert asks what is up there, no more.
+    func peek(_ id: String) {
+        guard stores[id] != nil, id != focusedID else { return }
+        manualFocusID = id
+        peekedID = id
+        syncFacts()
+    }
+
+    func endPeek() {
+        guard let peekedID else { return }
+        self.peekedID = nil
+        // Unless the person has picked another one meanwhile.
+        if manualFocusID == peekedID { manualFocusID = nil }
+        syncFacts()
     }
 
     /// While the panel is open ACTIVITY can't move focus (an account

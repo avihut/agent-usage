@@ -78,7 +78,7 @@ public enum AlertsPhrasing {
         for watches: [ResetWatch], announcer: String, app: String, isSending: Bool
     ) -> [Line] {
         guard !watches.isEmpty else {
-            return [Line(text: "No \(announcer) account is shown right now, so nothing is told.", state: .off)]
+            return [Line(text: "No \(announcer) account is shown right now, so you hear of no resets.", state: .off)]
         }
         let states = ResetWatch.State.allCases.flatMap { state in
             watches.filter { $0.state == state }.map(\.problem)
@@ -107,6 +107,31 @@ public enum AlertsPhrasing {
                     ? watches.filter { $0.state == state && $0.problem == problem } : []),
                 state: state)
         }
+    }
+
+    /// The boxes under "Send alerts". What is true of one only stands there.
+    public static func box(
+        _ alert: LimitAlert, errorPercent: Int, app: String
+    ) -> (title: String, detail: String) {
+        switch alert {
+        case .runningLow:
+            ("Running low", "A weekly or daily limit reaches your Error percentage, now \(errorPercent)%.")
+        case .availableAgain:
+            ("Available again",
+             "A limit that was full resets, or a weekly or daily one that was nearly full."
+                + " Comes even while \(app) is closed.")
+        case .aboutToReset:
+            ("About to reset unused",
+             "A day before the weekly limit resets, if \(100 - LimitAlerts.unusedPercent)% or more is left."
+                + " After two such weeks in a row it stays quiet.")
+        }
+    }
+
+    /// Below the boxes: when they come, then what is true of all three.
+    public static func aboutLimits(app: String) -> String {
+        "Running low and About to reset unused come while \(app) is open."
+            + " Each comes once per limit until it resets."
+            + " They name the account and the limit, never your email."
     }
 
     /// Beside an account's own switch: what else a reminder needs. Nil when

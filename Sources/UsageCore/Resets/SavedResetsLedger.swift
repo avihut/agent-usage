@@ -40,6 +40,8 @@ public final class SavedResetsLedger {
         var failure: SavedResetsFailure?
         /// The last clear answer with a reset the one before it didn't have.
         var newAt: Date?
+        /// The last time one went between two clear answers.
+        var used: UsedReset?
     }
 
     private struct File<Entry: Codable>: Codable {
@@ -172,7 +174,11 @@ public final class SavedResetsLedger {
             failing[owner] = nil
             change(answer: owner) {
                 let isNew = SavedReset.isMore(in: resets, than: $0.resets)
-                $0 = Answer(resets: resets, checkedAt: now, newAt: isNew ? now : $0.newAt)
+                let went = $0.checkedAt.map { UsedReset(after: $0, before: now) }
+                let isUsed = SavedReset.gone(from: $0.resets, to: resets, at: now) == 1
+                $0 = Answer(
+                    resets: resets, checkedAt: now, newAt: isNew ? now : $0.newAt,
+                    used: isUsed ? went : $0.used)
             }
         case .failed(let failure, _): fail(failure, for: owner, at: now)
         case .signInRefused: fail(.refused, for: owner, at: now)

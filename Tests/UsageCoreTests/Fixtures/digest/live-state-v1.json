@@ -286,7 +286,7 @@
             "components" : [
 
             ],
-            "detail" : "Weekly (all) fell from 71% ahead of its reset.",
+            "detail" : ".claude · Weekly (all) fell from 71% ahead of its reset.",
             "dismissable" : true,
             "endedAt" : "2026-08-15T18:10:30Z",
             "id" : "reset|1786817400",
@@ -1234,7 +1234,7 @@
         "components" : [
 
         ],
-        "detail" : "Weekly (all) fell from 71% ahead of its reset.",
+        "detail" : ".claude · Weekly (all) fell from 71% ahead of its reset.",
         "dismissable" : true,
         "endedAt" : "2026-08-15T18:10:30Z",
         "id" : "reset|1786817400",
