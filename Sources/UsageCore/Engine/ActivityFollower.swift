@@ -36,10 +36,12 @@ public final class ActivityFollower {
     public func stop() { isStopped = true }
 
     /// A digest arrived: what it says about this account's activity, nil when
-    /// it says nothing.
-    public func follow(_ host: ActivityStatus?) {
-        rule.note(host)
-        advance()
+    /// it says nothing. `hasEngine` false when it says that no engine runs for
+    /// the account: then only a look scans, and `inView` (the account is on
+    /// the screen right now) is one.
+    public func follow(_ host: ActivityStatus?, hasEngine: Bool = true, inView: Bool = false) {
+        rule.note(host, hasEngine: hasEngine)
+        advance(looks: inView)
     }
 
     /// Somebody is looking. `fresh` is for a window whose numbers should be
@@ -47,14 +49,15 @@ public final class ActivityFollower {
     public func look(fresh: Bool = false) {
         guard !isStopped else { return }
         if fresh, rule.wantsFreshScan(savedAt: source.savedScanAt, now: Date()) { askForScan() }
-        advance(force: fresh)
+        advance(looks: true, force: fresh)
     }
 
-    private func advance(force: Bool = false, mayScan: Bool = true) {
+    private func advance(looks: Bool = false, force: Bool = false, mayScan: Bool = true) {
         guard !isStopped else { return }
         let source = source
         let savedAt = source.savedScanAt
-        switch rule.step(savedAt: savedAt, now: Date(), force: force, mayScan: mayScan) {
+        switch rule.step(
+            savedAt: savedAt, now: Date(), looks: looks, force: force, mayScan: mayScan) {
         case .nothing:
             break
         case .read:

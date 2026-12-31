@@ -10,6 +10,10 @@ import Foundation
 /// new time is read at once, however recent the last read, and the same time
 /// is never read twice. `ActivityFollower` runs the steps; this decides, and
 /// is pure so the decisions are unit-tested.
+///
+/// An account NO ENGINE RUNS FOR (switched off, dormant) is read the same way,
+/// but scanned only when somebody looks at it: its digests say nothing new, and
+/// each used to start a whole scan that hardly anybody saw.
 struct SavedScanFollower: Equatable {
     /// The least time between two scans of the face's own.
     static let spacing: TimeInterval = 60
@@ -17,6 +21,11 @@ struct SavedScanFollower: Equatable {
     /// be. Only for that first look, when no earlier scan is known to compare
     /// with; a starved engine can take minutes from saving to publishing.
     static let firstLookSlack: TimeInterval = 600
+    /// From this age on, what is shown for an account no engine runs for says
+    /// how old it is while a look's scan runs. Longer than the pause between
+    /// two digests of a host with nothing to do (ten minutes), so an open
+    /// panel doesn't say it again and again.
+    static let oldAfter: TimeInterval = 900
 
     enum Step: Equatable {
         /// Decode the saved scan.
@@ -49,6 +58,10 @@ struct SavedScanFollower: Equatable {
     private var shown = Shown.nothing
     private var isBusy = false
     private var host: ActivityStatus?
+    /// False only when the digest says that no engine runs for the account.
+    private var hasEngine = true
+    /// Somebody looked while a step was running, and still waits for a scan.
+    private var lookWaits = false
     /// The last scan the host reported, and the one before it. Whole seconds,
     /// as the digest writes its dates.
     private var landed: Date?
@@ -61,7 +74,8 @@ struct SavedScanFollower: Equatable {
     private var ownStart: Date?
     private var stoodInFor: Date?
     /// An engine has vouched for what is shown, or the face scanned itself.
-    /// Never taken back: a restarting engine doesn't make the numbers older.
+    /// A restarting engine doesn't take it back: that makes no number older.
+    /// Without an engine nobody keeps up, so a look at old numbers does.
     private var isConfirmed = false
 
     /// Where the shown activity stands, dated by the scan it comes from.
@@ -69,14 +83,16 @@ struct SavedScanFollower: Equatable {
         switch shown {
         case .nothing: .scanning
         case .saved(let time): isConfirmed ? .scanned(at: time) : .cached(asOf: time)
-        case .own(let time): .scanned(at: time)
+        case .own(let time): isConfirmed ? .scanned(at: time) : .cached(asOf: time)
         }
     }
 
     /// What the newest digest says about this account's activity; nil when it
-    /// says nothing.
-    mutating func note(_ host: ActivityStatus?) {
+    /// says nothing. `hasEngine` false: it says that no engine runs for it,
+    /// which an old engine that doesn't know the field never does.
+    mutating func note(_ host: ActivityStatus?, hasEngine: Bool = true) {
         self.host = host
+        self.hasEngine = hasEngine
         if let host, host.state == .scanned, let time = host.asOf, time != landed {
             landedBefore = landed
             landed = time
@@ -84,18 +100,26 @@ struct SavedScanFollower: Equatable {
         confirm()
     }
 
-    /// The next step, given the saved scan's time right now. `force` skips
+    /// The next step, given the saved scan's time right now. `looks`:
+    /// somebody has this account's activity in front of them. `force` skips
     /// the spacing of the face's own scans; `mayScan` false only reads.
     mutating func step(
-        savedAt: Date?, now: Date, force: Bool = false, mayScan: Bool = true
+        savedAt: Date?, now: Date, looks: Bool = false, force: Bool = false, mayScan: Bool = true
     ) -> Step {
+        if looks { lookWaits = true }
         guard !isBusy else { return .nothing }
-        if let savedAt, isNew(savedAt), host != nil || shown == .nothing {
+        if let savedAt, isNew(savedAt), host != nil || !hasEngine || shown == .nothing {
             isBusy = true
             return .read
         }
-        guard mayScan, let reason = reasonToScan(savedAt: savedAt) else { return .nothing }
+        guard mayScan else { return .nothing }
+        let looked = lookWaits
+        lookWaits = false
+        guard hasEngine || looked, let reason = reasonToScan(savedAt: savedAt) else { return .nothing }
         if !force, let ownStart, now.timeIntervalSince(ownStart) < Self.spacing { return .nothing }
+        if !hasEngine, let time = shownAt, now.timeIntervalSince(time) > Self.oldAfter {
+            isConfirmed = false
+        }
         isBusy = true
         ownStart = now
         stoodInFor = landed
@@ -120,6 +144,7 @@ struct SavedScanFollower: Equatable {
     /// read: a scan that outlasts the spacing must not start the next one.
     mutating func finishScan(at now: Date) {
         isBusy = false
+        lookWaits = false
         shown = .own(now)
         isConfirmed = true
     }
@@ -130,6 +155,13 @@ struct SavedScanFollower: Equatable {
     func wantsFreshScan(savedAt: Date?, now: Date) -> Bool {
         guard let savedAt, host != nil, savedAt != unreadable else { return false }
         return now.timeIntervalSince(savedAt) > Self.spacing
+    }
+
+    private var shownAt: Date? {
+        switch shown {
+        case .nothing: nil
+        case .saved(let time), .own(let time): time
+        }
     }
 
     private func isNew(_ savedAt: Date) -> Bool {

@@ -19,7 +19,15 @@ struct CostSettingsPane: View {
             explainerCard
             playgroundCard
         }
-        .onAppear { store.scanActivity() }
+        .onAppear {
+            store.scanActivity()
+            // The rates card lists the models every harness has run, also one
+            // no engine runs for, whose scan waits for somebody to look.
+            for provider in registry.providers {
+                guard let other = registry.store(ofHarness: provider.id), other !== store else { continue }
+                other.scanActivity()
+            }
+        }
     }
 
     // MARK: Pricing data

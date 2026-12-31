@@ -96,6 +96,7 @@ final class StatusItemController: NSResponder {
             }
         }
         registry.onProfilesChange = { [weak self] in self?.render() }
+        registry.isInView = { [weak self] in self?.showsActivity(of: $0) ?? false }
         registry.onShowPanel = { [weak self] account in self?.showPanel(at: account, byClick: true) }
 
         // The bar-wide preferences are plain @AppStorage in Settings; the
@@ -423,6 +424,14 @@ final class StatusItemController: NSResponder {
         window?.makeKey()
         presence.opened(in: window, byClick: byClick)
         beginDismissMonitoring()
+    }
+
+    /// Whether the panel or the Sessions window shows this account's activity
+    /// right now. Asked for an account no engine runs for, which only the
+    /// focused one can be: the strip and the scopes leave the others out.
+    private func showsActivity(of account: String) -> Bool {
+        if popover.isShown, registry.focusedStore.profile.key == account { return true }
+        return sessionsStore?.profile.key == account && sessionsController?.isVisible == true
     }
 
     /// Opens the main panel if it isn't showing — the `--panel` launch
