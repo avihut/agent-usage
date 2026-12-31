@@ -25,8 +25,12 @@ final class SettingsWindowController {
         window = nil
     }
 
+    /// Whether the window is open on the cost pane.
+    var showsCosts: Bool { window?.isVisible == true && navigator.current == .apiCost }
+
     func show(pane: SettingsSection = .general, landing: SettingsLanding? = nil) {
         navigator.request(section: pane, landing: landing)
+        let reopens = window?.isVisible == false
         if window == nil {
             let host = NSHostingController(
                 rootView: SettingsView(
@@ -49,5 +53,8 @@ final class SettingsWindowController {
         // Activation is cooperative and may be declined; regardless-front
         // keeps the window visible even if the app stays inactive.
         window?.orderFrontRegardless()
+        // Opened again on the pane it was closed on: closing never takes the
+        // view down, so the pane's own `onAppear` stays silent.
+        if reopens, showsCosts { registry.lookAtCosts() }
     }
 }

@@ -33,18 +33,80 @@ struct SavedScanFollowerTests {
         }
     }
 
-    @Test("a new saved scan is read at once, with no spacing")
+    @Test("somebody looks: a new saved scan is read at once, with no spacing")
     func readsNewAtOnce() {
         var rule = following()
         rule.note(scanned(4))
-        #expect(rule.step(savedAt: at(3.5), now: at(4)) == .read)
+        #expect(rule.step(savedAt: at(3.5), now: at(4), looks: true) == .read)
+        rule.finishRead(at(3.5), savedAt: at(3.5))
+        rule.note(scanned(6))
+        #expect(rule.step(savedAt: at(5.5), now: at(6), looks: true) == .read)
+    }
+
+    @Test("nobody looks: a scan saved every minute is read every ten, and never made up for by an own one")
+    func readsRarelyUnseen() {
+        var rule = following()
+        var reads: [TimeInterval] = []
+        for minute in 1...30 {
+            let saved = Double(minute) * 60 + 0.5
+            rule.note(scanned(saved + 1))
+            // Its digest, and the one of a poll.
+            for second in [saved + 1, saved + 30] {
+                let step = rule.step(savedAt: at(saved), now: at(second))
+                guard step != .nothing else { continue }
+                #expect(step == .read)
+                rule.finishRead(at(saved), savedAt: at(saved))
+                reads.append(second)
+            }
+        }
+        // The first read was at 2.
+        #expect(reads == [630.5, 1230.5, 1830.5])
+    }
+
+    @Test("nobody looks: what the last scan of a burst saved is read when the ten minutes are over")
+    func readsTheLastOfABurst() {
+        var rule = following()
+        rule.note(scanned(61))
+        #expect(rule.step(savedAt: at(60.5), now: at(61)) == .nothing)
+        #expect(rule.step(savedAt: at(60.5), now: at(601)) == .nothing)
+        #expect(rule.step(savedAt: at(60.5), now: at(602)) == .read)
+        // A clock set back doesn't put it off.
+        var other = following()
+        other.note(scanned(61))
+        #expect(other.step(savedAt: at(60.5), now: at(-5000)) == .read)
+    }
+
+    @Test("a look never waits behind the ten minutes, not even one during a read")
+    func looksDontWait() {
+        var rule = following()
+        rule.note(scanned(61))
+        #expect(rule.step(savedAt: at(60.5), now: at(61)) == .nothing)
+        #expect(rule.step(savedAt: at(60.5), now: at(62), looks: true) == .read)
+        // Looked at once more while it is read, and the engine saves the next.
+        #expect(rule.step(savedAt: at(60.5), now: at(62.1), looks: true) == .nothing)
+        rule.finishRead(at(60.5), savedAt: at(60.5))
+        #expect(rule.step(savedAt: at(62.2), now: at(62.5)) == .read)
+        rule.finishRead(at(62.2), savedAt: at(62.2))
+        // Answered: what is saved after it waits again.
+        #expect(rule.step(savedAt: at(62.2), now: at(63)) == .nothing)
+        rule.note(scanned(121))
+        #expect(rule.step(savedAt: at(120.5), now: at(121)) == .nothing)
+    }
+
+    @Test("nobody looks: a scan that never reached the disk is still noticed behind an unread one")
+    func failedSaveUnseen() {
+        var rule = following()
+        rule.note(scanned(61))
+        #expect(rule.step(savedAt: at(60.5), now: at(61)) == .nothing)
+        rule.note(scanned(121))
+        #expect(rule.step(savedAt: at(60.5), now: at(121)) == .scan(.notSaved))
     }
 
     @Test("a digest during a read is caught up when the read ends")
     func digestDuringARead() {
         var rule = SavedScanFollower()
         rule.note(scanned(1))
-        #expect(rule.step(savedAt: at(0.5), now: at(2)) == .read)
+        #expect(rule.step(savedAt: at(0.5), now: at(2), looks: true) == .read)
         rule.note(scanned(62))
         #expect(rule.step(savedAt: at(61.5), now: at(62)) == .nothing)
         rule.finishRead(at(0.5), savedAt: at(0.5))
@@ -59,7 +121,7 @@ struct SavedScanFollowerTests {
         var rule = following()
         // Saved at 70. The digests of polls still name the scan before it.
         rule.note(scanned(1))
-        #expect(rule.step(savedAt: at(70), now: at(72)) == .read)
+        #expect(rule.step(savedAt: at(70), now: at(72), looks: true) == .read)
         rule.finishRead(at(70), savedAt: at(70))
         #expect(rule.step(savedAt: at(70), now: at(90)) == .nothing)
         // More than a minute later the starved engine reports it.
@@ -67,7 +129,7 @@ struct SavedScanFollowerTests {
         #expect(rule.step(savedAt: at(70), now: at(146)) == .nothing)
         // The one after is slower still.
         rule.note(scanned(145))
-        #expect(rule.step(savedAt: at(210), now: at(211)) == .read)
+        #expect(rule.step(savedAt: at(210), now: at(211), looks: true) == .read)
         rule.finishRead(at(210), savedAt: at(210))
         rule.note(scanned(500))
         #expect(rule.step(savedAt: at(210), now: at(501)) == .nothing)
@@ -87,7 +149,7 @@ struct SavedScanFollowerTests {
     func forcedScansCloseTogether() {
         var rule = following()
         rule.note(scanned(2.0))
-        #expect(rule.step(savedAt: at(1.95), now: at(2)) == .read)
+        #expect(rule.step(savedAt: at(1.95), now: at(2), looks: true) == .read)
         rule.finishRead(at(1.95), savedAt: at(1.95))
         #expect(rule.step(savedAt: at(1.95), now: at(3)) == .nothing)
     }
@@ -106,7 +168,7 @@ struct SavedScanFollowerTests {
         rule.finishScan(at: at(303))
         // Saving works again.
         rule.note(scanned(400))
-        #expect(rule.step(savedAt: at(399), now: at(401)) == .read)
+        #expect(rule.step(savedAt: at(399), now: at(401), looks: true) == .read)
     }
 
     @Test("a failed save is noticed though the digest's whole seconds round the last report down")
@@ -158,7 +220,7 @@ struct SavedScanFollowerTests {
         rule.finishScan(at: at(3))
         #expect(rule.step(savedAt: at(0), now: at(63)) == .scan(.unreadable))
         rule.finishScan(at: at(64))
-        #expect(rule.step(savedAt: at(100), now: at(101)) == .read)
+        #expect(rule.step(savedAt: at(100), now: at(101), looks: true) == .read)
     }
 
     @Test("a digest that says nothing of the account: saved scan first, then the own one")
@@ -175,7 +237,7 @@ struct SavedScanFollowerTests {
         rule.note(.cached(asOf: at(-900)))
         #expect(rule.step(savedAt: at(-900), now: at(90)) == .nothing)
         rule.note(scanned(95))
-        #expect(rule.step(savedAt: at(94), now: at(95)) == .read)
+        #expect(rule.step(savedAt: at(94), now: at(95), looks: true) == .read)
     }
 
     /// A face that has read the scan saved at -900 of an account no engine
@@ -258,16 +320,16 @@ struct SavedScanFollowerTests {
         var rule = following()
         // Its last scan was saved as it stopped.
         rule.note(nil, hasEngine: false)
-        #expect(rule.step(savedAt: at(50), now: at(60)) == .read)
+        #expect(rule.step(savedAt: at(50), now: at(700)) == .read)
         rule.finishRead(at(50), savedAt: at(50))
-        #expect(rule.step(savedAt: at(50), now: at(61)) == .nothing)
-        rule.note(scanned(500))
-        #expect(rule.step(savedAt: at(499), now: at(501)) == .read)
-        rule.finishRead(at(499), savedAt: at(499))
-        #expect(rule.status == .scanned(at: at(499)))
+        #expect(rule.step(savedAt: at(50), now: at(701)) == .nothing)
+        rule.note(scanned(1500))
+        #expect(rule.step(savedAt: at(1499), now: at(1501)) == .read)
+        rule.finishRead(at(1499), savedAt: at(1499))
+        #expect(rule.status == .scanned(at: at(1499)))
         // A scan of the engine that is never saved is noticed again.
-        rule.note(scanned(620))
-        #expect(rule.step(savedAt: at(499), now: at(621)) == .scan(.notSaved))
+        rule.note(scanned(1620))
+        #expect(rule.step(savedAt: at(1499), now: at(1621)) == .scan(.notSaved))
     }
 
     @Test("an engine that restarts neither re-reads nor makes the numbers old again")
@@ -279,7 +341,7 @@ struct SavedScanFollowerTests {
         #expect(rule.status == .cached(asOf: at(0)))
         #expect(rule.step(savedAt: at(0), now: at(500)) == .nothing)
         rule.note(scanned(502))
-        #expect(rule.step(savedAt: at(501), now: at(502)) == .read)
+        #expect(rule.step(savedAt: at(501), now: at(502), looks: true) == .read)
         rule.finishRead(at(501), savedAt: at(501))
         #expect(rule.status == .scanned(at: at(501)))
         for restarted in [ActivityStatus.scanning, .cached(asOf: at(501))] {
@@ -312,6 +374,7 @@ struct ActivityFollowerTests {
         private var savedReadable = true
         private var readCount = 0
         private var scanCount = 0
+        private var priorities: [TaskPriority] = []
         /// While set, a read has taken its scan and waits before returning it.
         private var gate: DispatchSemaphore?
 
@@ -325,6 +388,7 @@ struct ActivityFollowerTests {
         func cachedScan(now: Date) -> CachedScan? {
             let (found, gate) = lock.withLock {
                 readCount += 1
+                priorities.append(Task.currentPriority)
                 return (savedReadable ? saved : nil, self.gate)
             }
             gate?.wait()
@@ -349,6 +413,7 @@ struct ActivityFollowerTests {
             }
         }
         var reads: Int { lock.withLock { readCount } }
+        var readPriorities: [TaskPriority] { lock.withLock { priorities } }
         var ownScans: Int { lock.withLock { scanCount } }
     }
 
@@ -387,7 +452,7 @@ struct ActivityFollowerTests {
             source.save(tokens: pass, at: saved)
             // The report of a loaded engine, and the polls after it.
             let report = ActivityStatus.scanned(at: saved.addingTimeInterval(90))
-            face.follower.follow(report)
+            face.follower.follow(report, inView: true)
             #expect(await eventually { face.tokens.last == pass })
             for _ in 0..<5 {
                 face.follower.follow(report)
@@ -413,11 +478,33 @@ struct ActivityFollowerTests {
         #expect(await eventually { source.reads == 1 })
         // The read holds the first scan; the next one and its digest arrive.
         source.save(tokens: 2, at: saved.addingTimeInterval(5))
-        face.follower.follow(.scanned(at: saved.addingTimeInterval(5)))
+        face.follower.follow(.scanned(at: saved.addingTimeInterval(5)), inView: true)
         source.releaseReads()
         #expect(await eventually { face.tokens == [1, 2] })
         #expect(source.reads == 2)
         #expect(source.ownScans == 0)
+    }
+
+    @Test("nobody looks: digests read once; a look reads the new scan at once, ahead of the agents")
+    func readsWhenSomebodyLooks() async {
+        let source = CountingSource()
+        let face = Face(source)
+        let begun = Date()
+        let start = begun.addingTimeInterval(-600)
+        for pass in 0..<4 {
+            let saved = start.addingTimeInterval(Double(pass) * 60)
+            source.save(tokens: pass, at: saved)
+            face.follower.follow(.scanned(at: saved.addingTimeInterval(1)))
+            #expect(await eventually { face.tokens.first == 0 })
+        }
+        // On a Mac so busy that this took ten minutes, the next read is due.
+        guard Date() < begun + SavedScanFollower.restingSpacing else { return }
+        #expect(face.tokens == [0])
+        face.follower.look()
+        #expect(await eventually { face.tokens == [0, 3] })
+        #expect(source.reads == 2 && source.ownScans == 0 && face.asked == 0)
+        // Somebody waits for both: the first, and the one a look started.
+        #expect(source.readPriorities.allSatisfy { $0 >= EngineWork.startup })
     }
 
     @Test("without a usable saved scan the own one runs once, and the engine isn't asked")

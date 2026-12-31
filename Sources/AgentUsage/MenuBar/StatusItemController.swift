@@ -403,6 +403,8 @@ final class StatusItemController: NSResponder {
         for other in registry.consumptionStores(registry.consumptionScope) where other !== store {
             other.scanActivity()
         }
+        // Any account's meter row opens its card, whatever the scope counts.
+        for profile in registry.shownProfiles { registry.store(for: profile.key)?.readSavedActivity() }
         // A window opening on an aging status card asks for a fresh one
         // (decision D6). Fire-and-forget, and rationed by the feed's own
         // cache window — this is here rather than in the panel's
@@ -426,12 +428,17 @@ final class StatusItemController: NSResponder {
         beginDismissMonitoring()
     }
 
-    /// Whether the panel or the Sessions window shows this account's activity
-    /// right now. Asked for an account no engine runs for, which only the
-    /// focused one can be: the strip and the scopes leave the others out.
+    /// Whether an open surface shows this account's activity right now. The
+    /// panel can show every shown account's, and one no engine runs for only
+    /// when it is the focused one: the strip and the scopes leave it out. The
+    /// cost pane lists such an account's models too, but one look when it opens
+    /// is enough for those; each digest would start a whole scan.
     private func showsActivity(of account: String) -> Bool {
-        if popover.isShown, registry.focusedStore.profile.key == account { return true }
-        return sessionsStore?.profile.key == account && sessionsController?.isVisible == true
+        let isShown = registry.shownProfiles.contains { $0.key == account }
+        if popover.isShown, isShown || registry.focusedStore.profile.key == account { return true }
+        if hoverPopover.isShown, hoverStore?.profile.key == account { return true }
+        if sessionsStore?.profile.key == account, sessionsController?.isVisible == true { return true }
+        return isShown && settingsController?.showsCosts == true
     }
 
     /// Opens the main panel if it isn't showing — the `--panel` launch
@@ -551,6 +558,18 @@ struct HoverPopoverContent: View {
             }
             history
         }
+    }
+}
+
+/// The hover card while it is up: the pointer's arrival starts reading the
+/// account's saved activity, and that can land after the card has opened.
+struct LiveHoverCard: View {
+    let store: UsageStore
+    let card: ServiceStatusCard?
+    let history: @MainActor ([TokenSlot]) -> MeterHistoryView
+
+    var body: some View {
+        HoverPopoverContent(card: card, history: history(store.tokenTimeline))
     }
 }
 

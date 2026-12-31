@@ -36,9 +36,10 @@ public final class ActivityFollower {
     public func stop() { isStopped = true }
 
     /// A digest arrived: what it says about this account's activity, nil when
-    /// it says nothing. `hasEngine` false when it says that no engine runs for
-    /// the account: then only a look scans, and `inView` (the account is on
-    /// the screen right now) is one.
+    /// it says nothing. `inView`: the account is on the screen right now, so
+    /// this counts as a look, and a new saved scan is read at once. `hasEngine`
+    /// false when it says that no engine runs for the account: then only a
+    /// look scans.
     public func follow(_ host: ActivityStatus?, hasEngine: Bool = true, inView: Bool = false) {
         rule.note(host, hasEngine: hasEngine)
         advance(looks: inView)
@@ -61,9 +62,10 @@ public final class ActivityFollower {
         case .nothing:
             break
         case .read:
-            // The first read is the bounded step a person waits on (0.72 s at
-            // user-initiated, 52.7 s at utility under load, docs/DAEMON.md).
-            let priority = hasRead ? EngineWork.heavy : EngineWork.startup
+            // The bounded step a person waits on, at the first read and at a
+            // look (0.72 s at user-initiated, 52.7 s at utility under load,
+            // docs/DAEMON.md).
+            let priority = hasRead && !rule.lookWaits ? EngineWork.heavy : EngineWork.startup
             hasRead = true
             Task.detached(priority: priority) { [weak self] in
                 let saved = source.cachedScan(now: Date())

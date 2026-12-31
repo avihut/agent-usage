@@ -7,9 +7,9 @@ import Foundation
 ///
 /// The engine saves its scan, then publishes, so a digest that reports a scan
 /// always finds it on disk. The saved file's time says which scan it is: a
-/// new time is read at once, however recent the last read, and the same time
-/// is never read twice. `ActivityFollower` runs the steps; this decides, and
-/// is pure so the decisions are unit-tested.
+/// new time is read at once while somebody looks, and otherwise at most every
+/// `restingSpacing`; the same time is never read twice. `ActivityFollower` runs
+/// the steps; this decides, and is pure so the decisions are unit-tested.
 ///
 /// An account NO ENGINE RUNS FOR (switched off, dormant) is read the same way,
 /// but scanned only when somebody looks at it: its digests say nothing new, and
@@ -17,6 +17,10 @@ import Foundation
 struct SavedScanFollower: Equatable {
     /// The least time between two scans of the face's own.
     static let spacing: TimeInterval = 60
+    /// The least time between two reads while nobody looks. While agents work
+    /// the engine saves a scan a minute, and unpacking a long history costs
+    /// more than a second; what nobody sees can wait.
+    static let restingSpacing: TimeInterval = 600
     /// How much older than the first scan a digest reports the saved file may
     /// be. Only for that first look, when no earlier scan is known to compare
     /// with; a starved engine can take minutes from saving to publishing.
@@ -60,8 +64,9 @@ struct SavedScanFollower: Equatable {
     private var host: ActivityStatus?
     /// False only when the digest says that no engine runs for the account.
     private var hasEngine = true
-    /// Somebody looked while a step was running, and still waits for a scan.
-    private var lookWaits = false
+    /// Somebody looks and hasn't been answered yet: a step was running, or
+    /// what it read may still not be the newest.
+    private(set) var lookWaits = false
     /// The last scan the host reported, and the one before it. Whole seconds,
     /// as the digest writes its dates.
     private var landed: Date?
@@ -69,6 +74,7 @@ struct SavedScanFollower: Equatable {
     /// The time of the saved scan last read, and of one that couldn't be.
     private var read: Date?
     private var unreadable: Date?
+    private var readStart: Date?
     /// When the face's own last scan started, and the host's scan it stood in
     /// for when that one wasn't saved.
     private var ownStart: Date?
@@ -108,8 +114,10 @@ struct SavedScanFollower: Equatable {
     ) -> Step {
         if looks { lookWaits = true }
         guard !isBusy else { return .nothing }
-        if let savedAt, isNew(savedAt), host != nil || !hasEngine || shown == .nothing {
+        if let savedAt, isNew(savedAt), host != nil || !hasEngine || shown == .nothing,
+           lookWaits || isReadDue(now) {
             isBusy = true
+            readStart = now
             return .read
         }
         guard mayScan else { return .nothing }
@@ -162,6 +170,12 @@ struct SavedScanFollower: Equatable {
         case .nothing: nil
         case .saved(let time), .own(let time): time
         }
+    }
+
+    /// A clock set back doesn't put the read off.
+    private func isReadDue(_ now: Date) -> Bool {
+        guard let readStart else { return true }
+        return !(0..<Self.restingSpacing).contains(now.timeIntervalSince(readStart))
     }
 
     private func isNew(_ savedAt: Date) -> Bool {

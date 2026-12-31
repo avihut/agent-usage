@@ -78,6 +78,7 @@ struct SettingsView: View {
             if let requested = navigator.consumeSection() { section = requested }
             _ = requested
         }
+        .onChange(of: section, initial: true) { navigator.current = section ?? .general }
         // A settings window's sidebar is permanent — no collapse toggle.
         .toolbar(removing: .sidebarToggle)
         .frame(minWidth: 760, minHeight: 600)

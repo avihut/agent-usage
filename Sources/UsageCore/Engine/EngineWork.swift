@@ -23,7 +23,8 @@ public enum EngineWork {
     /// cached pass that puts the previous run's activity on screen
     /// (`LocalActivitySource.cachedScan` — a cache decode, no stat, no
     /// parse). Once per engine start, and short; the full re-validation that
-    /// follows it is `heavy`.
+    /// follows it is `heavy`. A face reads the saved scan at it too, the first
+    /// time and whenever somebody looks (`ActivityFollower`).
     public static let startup: TaskPriority = .userInitiated
     /// An agent's own tool the host spawns (the quota probe's child) runs
     /// UNCLAMPED: no QoS attribute, so default priority (31), like the

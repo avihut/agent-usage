@@ -20,6 +20,8 @@ enum SettingsLanding: String, Identifiable {
 final class SettingsNavigator {
     /// The pane a request wants; nil once applied.
     private(set) var requestedSection: SettingsSection?
+    /// The pane on screen while the window is.
+    @ObservationIgnored var current: SettingsSection?
     /// The anchor a request wants scrolled into view; nil once applied.
     private(set) var landing: SettingsLanding?
 
